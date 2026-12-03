@@ -21,6 +21,7 @@ async function load(file, dependencies = {}) {
   return exports;
 }
 const selection = await load('popover-target.ts');
+const preference = await load('popover-preference.ts');
 const placement = await load('popover-placement.ts');
 
 for (const dismiss of ['close', 'dashboard', 'fullscreen']) {
@@ -48,6 +49,7 @@ for (const dismiss of ['close', 'dashboard', 'fullscreen']) {
         MenuSurface: React.forwardRef((props, ref) => React.createElement('div', { ...props, ref })) },
       '../dsh-icons.js': { IconBranchOutline16: () => null, IconLoadingOutline16: () => null, IconRefreshOutline16: () => null },
       './popover-target.js': selection, './popover-placement.js': placement,
+    './popover-preference.js': preference,
       './worktree-popover.css': { default: {} },
       '../PluginAttribution.js': { PluginAttribution: () => null },
       './WorktreeDashboard.js': { WorktreeBaselineEditor: () => null,
@@ -250,6 +252,7 @@ test('production popover toggles accessibly, stays open during conversation, and
     },
     './popover-target.js': selection,
     './popover-placement.js': placement,
+    './popover-preference.js': preference,
     './worktree-popover.css': { default: {} },
     '../PluginAttribution.js': { PluginAttribution: () => null },
     './WorktreeDashboard.js': { useWorktreeBaselineSync: (props) => {
@@ -613,6 +616,7 @@ test('rightbar fullscreen hides Summary without overwriting preference, restores
     },
     './popover-target.js': selection,
     './popover-placement.js': placement,
+    './popover-preference.js': preference,
     './worktree-popover.css': { default: {} },
     '../PluginAttribution.js': { PluginAttribution: () => null },
     './WorktreeDashboard.js': {
@@ -890,6 +894,89 @@ test('Git overview retains same-baseline metrics and rejects late results after 
     assert.deepEqual(fileRequests.at(-1), { workspaceId: 'w', worktreeId: 'main', commit: 'working-tree' });
   } finally {
     await React.act(async () => root.unmount());
+    for (const [key, descriptor] of originals) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key];
+    }
+    dom.window.close();
+  }
+});
+
+test('auto-open preference turns Session markers into overrides of the default', async () => {
+  const dom = new JSDOM('<header><div data-conversation-header-leading></div><div id="root"></div></header>', { url: 'https://dsh.test' });
+  dom.window.ResizeObserver = class { observe() {} disconnect() {} };
+  dom.window.document.querySelector('header').getBoundingClientRect = () =>
+    ({ left: 200, right: 1000, bottom: 100, height: 80 });
+  const { document } = dom.window;
+  const originals = new Map();
+  for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document,
+    Node: dom.window.Node, Element: dom.window.Element, HTMLElement: dom.window.HTMLElement,
+    IS_REACT_ACT_ENVIRONMENT: true })) {
+    originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+  }
+  const { WorktreePopover } = await load('WorktreePopover.tsx', {
+    react: React, 'react/jsx-runtime': jsx, 'react-dom': { createPortal },
+    '@deepseek-ai/dsh-client-ui-primitives': {
+      Tooltip: ({ children }) => children,
+      MenuSurface: React.forwardRef((props, ref) => React.createElement('div', { ...props, ref })),
+    },
+    '../dsh-icons.js': {
+      IconBranchOutline16: () => null,
+      IconLoadingOutline16: () => null,
+      IconRefreshOutline16: () => null,
+    },
+    './popover-target.js': selection,
+    './popover-placement.js': placement,
+    './popover-preference.js': preference,
+    './worktree-popover.css': { default: {} },
+    '../PluginAttribution.js': { PluginAttribution: () => null },
+    './WorktreeDashboard.js': {
+      WorktreeBaselineEditor: () => null,
+      useWorktreeBaselineSync: () => ({ setSyncOpen() {}, syncPending: false, syncDialog: null }),
+    },
+    './git/WorktreeGitOverview.js': {
+      useWorktreeGitOverview: () => ({ status: 'ready', history: {} }),
+      WorktreeGitOverviewValue: ({ metric }) => React.createElement('span', null, metric),
+    },
+  });
+  const props = {
+    sessionId: 's',
+    useWorktreeContext: (select) => select({ status: 'ready', workspaceId: 'w', sessionId: 's',
+      workspaceTitle: 'Repo', value: { kind: 'main', workspaceId: 'w' } }),
+    t: (key) => key,
+    dashboardStore: { getSnapshot: () => undefined, subscribe: () => () => {} },
+    manager: {},
+    viewReader: { invalidate() {}, read: async () => ({ ...view, bindings: [] }) },
+    subscribeChanges: () => () => {},
+    refreshContext: async () => {},
+    openSession() {},
+    expand() {},
+  };
+  const root = createRoot(document.getElementById('root'));
+  const render = () => React.act(async () => root.render(React.createElement(WorktreePopover, props)));
+  const button = () => document.querySelector('[aria-haspopup="dialog"]');
+  const marks = () => JSON.parse(dom.window.localStorage.getItem('clutch-dsh-worktree.popover-closed-sessions') ?? '[]');
+  try {
+    await render();
+    assert.equal(button().getAttribute('aria-expanded'), 'true', 'the shipped default still opens every Session');
+    assert.deepEqual(marks(), []);
+    await React.act(async () => preference.setPopoverAutoOpen(false));
+    assert.equal(button().getAttribute('aria-expanded'), 'false', 'turning auto-open off collapses the panel');
+    await React.act(async () => button().click());
+    assert.equal(button().getAttribute('aria-expanded'), 'true', 'the header button still opens the panel');
+    assert.deepEqual(marks(), ['s'], 'a manual open is stored as an override of the collapsed default');
+    await React.act(async () => root.render(null));
+    await render();
+    assert.equal(button().getAttribute('aria-expanded'), 'true', 'the override survives a remount');
+    await React.act(async () => button().click());
+    assert.deepEqual(marks(), [], 'closing returns the Session to the default');
+    await React.act(async () => root.render(null));
+    await render();
+    assert.equal(button().getAttribute('aria-expanded'), 'false', 'unmarked Sessions follow the preference');
+    await React.act(async () => preference.setPopoverAutoOpen(true));
+    assert.equal(button().getAttribute('aria-expanded'), 'true', 'restoring the default reopens the panel');
+  } finally {
+    await React.act(async () => root.render(null));
     for (const [key, descriptor] of originals) {
       if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key];
     }
