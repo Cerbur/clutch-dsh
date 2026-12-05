@@ -1,5 +1,27 @@
 # @cerbur/clutch-dsh-worktree Release Log
 
+## 0.2.0 — 2026-12-06
+
+### 中文
+
+#### 新增
+
+- Worktree 通用设置新增 Session 面板自动打开开关，默认开启，并保留各 Session 手动打开或关闭的选择。
+
+#### 修复
+
+- 多窗口间同步 Session 面板偏好时保留一致的自动打开设置和手动选择，避免并发更新改变面板的预期显示状态。
+
+### English
+
+#### Added
+
+- Worktree General settings now include a Session panel auto-open switch, enabled by default, while preserving each Session’s manual open or close choice.
+
+#### Fixed
+
+- Session panel preferences stay consistent across windows, preserving the auto-open setting and manual choices when concurrent updates arrive.
+
 ## 0.1.44 — 2026-11-26
 
 ### 中文
