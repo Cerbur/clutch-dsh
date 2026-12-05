@@ -1064,10 +1064,25 @@ Placement uses the triggering utility's native conversation header, verified by 
 define a 12px inset; ResizeObserver and window resize/scroll keep the panel inside the Session
 column as sidebars and viewport dimensions change. Missing geometry hides the panel;
 neither the trigger coordinates nor private native classes are placement anchors.
-Every Session defaults to open. The browser-local `clutch-dsh-worktree.popover-closed-sessions`
-array stores up to ten most-recently-closed Session IDs (oldest first); manual opening removes
-that ID. The previous global open preference no longer hides unrelated Sessions.
-Automatic opening never takes focus. Escape records the current Session. The panel subscribes
+The browser-local `clutch-dsh-worktree.popover-preference` record stores the complete
+`{ autoOpen, markers }` pair. Auto-open defaults to on, with up to ten Session overrides
+(oldest first): closing adds a marker with auto-open on; opening adds one with it off.
+Returning to the default removes the marker. Changing the default clears the markers.
+`popover-preference.ts` exposes one stable default-plus-markers snapshot to prevent transient
+visibility changes and read/watch restarts. Local writes and other windows' auto/marker/clear
+storage events update mounted panels and Settings. Subscriptions are released on unmount.
+If storage access fails, the complete pair stays in memory for the rest of the page lifetime;
+reload reads persisted preferences again. No partial stored pair overrides that fallback.
+Every change uses one `setItem` to atomically publish the entire pair, without updating or
+deleting the legacy keys. Before that record exists, readers accept the legacy
+`popover-auto-open` and `popover-closed-sessions` keys (including arrays and tagged markers).
+Migration reads check for a newly published record again after reading the old keys; once
+present, the record is authoritative. Concurrent publications use the last complete write.
+The header submits `setPopoverSessionOpened(sessionId, opened)`, so the module derives markers
+and publishes with the same default. Callers never pass markers calculated from an old default.
+Malformed marker JSON is treated as an empty list without discarding a valid saved default
+or disabling later storage updates.
+Automatic opening never takes focus. Escape closes the current Session's panel using the same override rules. The panel subscribes
 to the entry-owned Dashboard selection store: any open Dashboard suppresses the portal without
 overwriting the preference. Only the reload icon remains in the header, switching to
 the native loading icon for the entire Workspace-plus-Git read. The title uses regular 12px

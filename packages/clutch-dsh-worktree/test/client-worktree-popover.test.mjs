@@ -21,7 +21,15 @@ async function load(file, dependencies = {}) {
   return exports;
 }
 const selection = await load('popover-target.ts');
+const preference = await load('popover-preference.ts');
 const placement = await load('popover-placement.ts');
+
+function storedSessionMarkers(dom) {
+  const committed = JSON.parse(dom.window.localStorage.getItem(preference.POPOVER_PREFERENCE_KEY) ?? 'null');
+  if (committed) return committed.markers;
+  const value = JSON.parse(dom.window.localStorage.getItem('clutch-dsh-worktree.popover-closed-sessions') ?? '[]');
+  return Array.isArray(value) ? value : value.markers;
+}
 
 for (const dismiss of ['close', 'dashboard', 'fullscreen']) {
   test(`real popover shares notification reads and stops history continuations on ${dismiss}`, async () => {
@@ -48,6 +56,7 @@ for (const dismiss of ['close', 'dashboard', 'fullscreen']) {
         MenuSurface: React.forwardRef((props, ref) => React.createElement('div', { ...props, ref })) },
       '../dsh-icons.js': { IconBranchOutline16: () => null, IconLoadingOutline16: () => null, IconRefreshOutline16: () => null },
       './popover-target.js': selection, './popover-placement.js': placement,
+    './popover-preference.js': preference,
       './worktree-popover.css': { default: {} },
       '../PluginAttribution.js': { PluginAttribution: () => null },
       './WorktreeDashboard.js': { WorktreeBaselineEditor: () => null,
@@ -250,6 +259,7 @@ test('production popover toggles accessibly, stays open during conversation, and
     },
     './popover-target.js': selection,
     './popover-placement.js': placement,
+    './popover-preference.js': preference,
     './worktree-popover.css': { default: {} },
     '../PluginAttribution.js': { PluginAttribution: () => null },
     './WorktreeDashboard.js': { useWorktreeBaselineSync: (props) => {
@@ -410,7 +420,7 @@ test('production popover toggles accessibly, stays open during conversation, and
     assert.equal(timers.size, 0, 'closing clears the interval');
     assert.equal(watches.size, 0, 'closing releases filesystem watches');
     assert.equal(exits.size, 1, 'only a bounded visual exit timer remains');
-    assert.deepEqual(JSON.parse(dom.window.localStorage.getItem('clutch-dsh-worktree.popover-closed-sessions')), ['s']);
+    assert.deepEqual(storedSessionMarkers(dom), ['s']);
     await React.act(async () => document.querySelector('[data-state="closing"]')
       .dispatchEvent(new dom.window.Event('animationend', { bubbles: true })));
     assert.equal(document.querySelector('[data-worktree-popover]'), null, 'exit animation releases the visual panel');
@@ -451,7 +461,7 @@ test('production popover toggles accessibly, stays open during conversation, and
     assert.equal(document.querySelector('[role="dialog"]'), null, 'Dashboard hides the portal');
     assert.equal(timers.size, 0, 'Dashboard clears the interval');
     assert.equal(watches.size, 0, 'Dashboard releases filesystem watches');
-    assert.deepEqual(JSON.parse(dom.window.localStorage.getItem('clutch-dsh-worktree.popover-closed-sessions')), []);
+    assert.deepEqual(storedSessionMarkers(dom), []);
     await React.act(async () => { dashboard = undefined; dashboardListener(); });
     assert.ok(document.querySelector('[role="dialog"]'), 'returning to Session restores the open preference');
     assert.equal(timers.size, 1, 'returning creates exactly one fresh interval');
@@ -488,7 +498,7 @@ test('production popover toggles accessibly, stays open during conversation, and
       assert.equal(button().getAttribute('aria-expanded'), 'true');
       await open();
     }
-    const marks = () => JSON.parse(dom.window.localStorage.getItem('clutch-dsh-worktree.popover-closed-sessions'));
+    const marks = () => storedSessionMarkers(dom);
     assert.deepEqual(marks(), Array.from({ length: 10 }, (_, index) => 'session-' + (index + 1)));
     await open();
     assert.ok(!marks().includes('session-10'), 'manual opening removes its marker');
@@ -505,8 +515,9 @@ test('production popover toggles accessibly, stays open during conversation, and
     assert.equal(document.querySelector('[data-worktree-popover]'), null, 'reduced motion skips exit retention');
     assert.equal(exits.size, 0);
     await React.act(async () => {
-      dom.window.localStorage.setItem('clutch-dsh-worktree.popover-closed-sessions', '[]');
-      dom.window.dispatchEvent(new dom.window.StorageEvent('storage', { key: 'clutch-dsh-worktree.popover-closed-sessions' }));
+      dom.window.localStorage.setItem(preference.POPOVER_PREFERENCE_KEY,
+        JSON.stringify({ autoOpen: true, markers: [] }));
+      dom.window.dispatchEvent(new dom.window.StorageEvent('storage', { key: preference.POPOVER_PREFERENCE_KEY }));
     });
     assert.equal(button().getAttribute('aria-expanded'), 'true', 'cross-tab marker removal opens the Session');
   } finally {
@@ -613,6 +624,7 @@ test('rightbar fullscreen hides Summary without overwriting preference, restores
     },
     './popover-target.js': selection,
     './popover-placement.js': placement,
+    './popover-preference.js': preference,
     './worktree-popover.css': { default: {} },
     '../PluginAttribution.js': { PluginAttribution: () => null },
     './WorktreeDashboard.js': {
@@ -663,7 +675,7 @@ test('rightbar fullscreen hides Summary without overwriting preference, restores
   const render = () => React.act(async () => root.render(React.createElement(WorktreePopover, props)));
   const button = () => document.querySelector('[aria-haspopup="dialog"]');
   const rightbarControl = document.getElementById('rightbar-control');
-  const closedMarks = () => JSON.parse(dom.window.localStorage.getItem('clutch-dsh-worktree.popover-closed-sessions') ?? '[]');
+  const closedMarks = () => storedSessionMarkers(dom);
   try {
     await render();
     assert.ok(document.querySelector('[data-worktree-popover][data-state="open"]'), 'normal layout shows Summary');
@@ -893,6 +905,450 @@ test('Git overview retains same-baseline metrics and rejects late results after 
     for (const [key, descriptor] of originals) {
       if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key];
     }
+    dom.window.close();
+  }
+});
+
+test('auto-open preference turns Session markers into overrides of the default', async () => {
+  const dom = new JSDOM('<header><div data-conversation-header-leading></div><div id="root"></div></header>', { url: 'https://dsh.test' });
+  dom.window.ResizeObserver = class { observe() {} disconnect() {} };
+  dom.window.document.querySelector('header').getBoundingClientRect = () =>
+    ({ left: 200, right: 1000, bottom: 100, height: 80 });
+  const { document } = dom.window;
+  const originals = new Map();
+  for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document,
+    Node: dom.window.Node, Element: dom.window.Element, HTMLElement: dom.window.HTMLElement,
+    IS_REACT_ACT_ENVIRONMENT: true })) {
+    originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+  }
+  const { WorktreePopover } = await load('WorktreePopover.tsx', {
+    react: React, 'react/jsx-runtime': jsx, 'react-dom': { createPortal },
+    '@deepseek-ai/dsh-client-ui-primitives': {
+      Tooltip: ({ children }) => children,
+      MenuSurface: React.forwardRef((props, ref) => React.createElement('div', { ...props, ref })),
+    },
+    '../dsh-icons.js': {
+      IconBranchOutline16: () => null,
+      IconLoadingOutline16: () => null,
+      IconRefreshOutline16: () => null,
+    },
+    './popover-target.js': selection,
+    './popover-placement.js': placement,
+    './popover-preference.js': preference,
+    './worktree-popover.css': { default: {} },
+    '../PluginAttribution.js': { PluginAttribution: () => null },
+    './WorktreeDashboard.js': {
+      WorktreeBaselineEditor: () => null,
+      useWorktreeBaselineSync: () => ({ setSyncOpen() {}, syncPending: false, syncDialog: null }),
+    },
+    './git/WorktreeGitOverview.js': {
+      useWorktreeGitOverview: () => ({ status: 'ready', history: {} }),
+      WorktreeGitOverviewValue: ({ metric }) => React.createElement('span', null, metric),
+    },
+  });
+  const { WorktreeSettings } = await load('../settings/WorktreeSettings.tsx', {
+    react: React, 'react/jsx-runtime': jsx,
+    '@deepseek-ai/dsh-client-ui-primitives': {
+      Button: () => null, Tag: () => null, SegmentedTabs: () => null,
+      Switch: ({ checked, onChange }) => React.createElement('button', {
+        role: 'switch', 'aria-checked': checked, onClick: () => onChange(!checked),
+      }),
+    },
+    '../view/worktree-error-copy.js': {},
+    './diagnostics.js': { worktreeDiagnostics: {
+      subscribe: () => () => {}, getSnapshot: () => emptyEntries,
+      canClearHistory: () => false, hasPendingToast: () => false,
+    } },
+    './settings.css': { default: {} }, './ToolSettings.js': { ToolSettings: () => null },
+    '../PluginAttribution.js': { PluginAttribution: () => null },
+    '../dashboard/popover-preference.js': preference,
+  });
+  const emptyEntries = [];
+  let reads = 0;
+  let subscriptions = 0;
+  let releases = 0;
+  let starts = 0;
+  let stops = 0;
+  const props = {
+    sessionId: 's',
+    useWorktreeContext: (select) => select({ status: 'ready', workspaceId: 'w', sessionId: 's',
+      workspaceTitle: 'Repo', value: { kind: 'main', workspaceId: 'w' } }),
+    t: (key) => key,
+    dashboardStore: { getSnapshot: () => undefined, subscribe: () => () => {} },
+    manager: {
+      startGitWatch: async () => String(++starts),
+      watchGitChanges: (_id, _revision, signal) => new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+      }),
+      stopGitWatch: async () => { stops++; },
+    },
+    viewReader: { invalidate() {}, read: async () => { reads++; return { ...view, bindings: [] }; } },
+    subscribeChanges: () => { subscriptions++; return () => { releases++; }; },
+    refreshContext: async () => {},
+    openSession() {},
+    expand() {},
+  };
+  const root = createRoot(document.getElementById('root'));
+  const render = () => React.act(async () => root.render(React.createElement(React.Fragment, null,
+    React.createElement(WorktreePopover, props), React.createElement(WorktreeSettings, { t: props.t }))));
+  const button = () => document.querySelector('[aria-haspopup="dialog"]');
+  const marks = () => storedSessionMarkers(dom);
+  const storageListeners = new Set();
+  const addListener = dom.window.addEventListener.bind(dom.window);
+  const removeListener = dom.window.removeEventListener.bind(dom.window);
+  dom.window.addEventListener = (name, listener, ...options) => {
+    if (name === 'storage') storageListeners.add(listener);
+    addListener(name, listener, ...options);
+  };
+  dom.window.removeEventListener = (name, listener, ...options) => {
+    if (name === 'storage') storageListeners.delete(listener);
+    removeListener(name, listener, ...options);
+  };
+  try {
+    await render();
+    assert.ok(storageListeners.size > 0, 'mounted surfaces observe external preferences');
+    assert.equal(button().getAttribute('aria-expanded'), 'true', 'the shipped default still opens every Session');
+    assert.deepEqual(marks(), []);
+    await React.act(async () => button().click());
+    assert.deepEqual(marks(), ['s']);
+    const closedCounts = [reads, subscriptions, releases, starts, stops];
+    await React.act(async () => preference.setPopoverAutoOpen(false));
+    assert.equal(button().getAttribute('aria-expanded'), 'false', 'turning auto-open off collapses the panel');
+    assert.deepEqual([reads, subscriptions, releases, starts, stops], closedCounts,
+      'a closed Session stays closed without starting reads or subscriptions');
+    await React.act(async () => button().click());
+    assert.equal(button().getAttribute('aria-expanded'), 'true', 'the header button still opens the panel');
+    assert.deepEqual(marks(), ['s'], 'a manual open is stored as an override of the collapsed default');
+    const openCounts = [reads, subscriptions, releases, starts, stops];
+    await React.act(async () => preference.setPopoverAutoOpen(true));
+    assert.deepEqual([reads, subscriptions, releases, starts, stops], openCounts,
+      'an open Session stays open without restarting its read/watch lifetime');
+    await React.act(async () => preference.setPopoverAutoOpen(false));
+    await React.act(async () => button().click());
+    await React.act(async () => root.render(null));
+    await render();
+    assert.equal(button().getAttribute('aria-expanded'), 'true', 'the override survives a remount');
+    await React.act(async () => button().click());
+    assert.deepEqual(marks(), [], 'closing returns the Session to the default');
+    await React.act(async () => root.render(null));
+    await render();
+    assert.equal(button().getAttribute('aria-expanded'), 'false', 'unmarked Sessions follow the preference');
+    await React.act(async () => preference.setPopoverAutoOpen(true));
+    assert.equal(button().getAttribute('aria-expanded'), 'true', 'restoring the default reopens the panel');
+    const external = async (key, value) => React.act(async () => {
+      if (key === null) dom.window.localStorage.clear();
+      else {
+        const current = preference.readPopoverPreference();
+        const next = key === preference.POPOVER_AUTO_OPEN_KEY
+          ? { autoOpen: value !== 'false', markers: [] }
+          : { autoOpen: current.autoOpen, markers: JSON.parse(value) };
+        dom.window.localStorage.setItem(preference.POPOVER_PREFERENCE_KEY, JSON.stringify(next));
+      }
+      dom.window.dispatchEvent(new dom.window.StorageEvent('storage', {
+        key: key === null ? null : preference.POPOVER_PREFERENCE_KEY,
+      }));
+    });
+    await external(preference.POPOVER_AUTO_OPEN_KEY, 'false');
+    assert.equal(button().getAttribute('aria-expanded'), 'false', 'another window updates the panel');
+    assert.equal(document.querySelector('[role="switch"]').getAttribute('aria-checked'), 'false');
+    await external(preference.POPOVER_SESSION_MARKERS_KEY, '["s"]');
+    assert.equal(button().getAttribute('aria-expanded'), 'true', 'another window can open this Session');
+    const beforeDefaultChange = [reads, subscriptions, releases, starts, stops];
+    await external(preference.POPOVER_AUTO_OPEN_KEY, 'true');
+    assert.equal(button().getAttribute('aria-expanded'), 'true', 'old markers cannot invert the new default');
+    assert.deepEqual([reads, subscriptions, releases, starts, stops], beforeDefaultChange);
+    assert.equal(document.querySelector('[role="switch"]').getAttribute('aria-checked'), 'true');
+    await external(preference.POPOVER_SESSION_MARKERS_KEY, '["other"]');
+    await external(preference.POPOVER_SESSION_MARKERS_KEY, '["s"]');
+    assert.equal(button().getAttribute('aria-expanded'), 'false');
+    await external(null);
+    assert.equal(button().getAttribute('aria-expanded'), 'true', 'storage.clear restores the shipped defaults');
+    assert.equal(document.querySelector('[role="switch"]').getAttribute('aria-checked'), 'true');
+    const remoteWindow = await load('popover-preference.ts');
+    // Establish the single-record format before pausing this real header action.
+    await React.act(async () => preference.setPopoverAutoOpen(true));
+    const getItem = dom.window.Storage.prototype.getItem;
+    let interleaved = false;
+    const beforeClose = [reads, starts];
+    dom.window.Storage.prototype.getItem = function (key) {
+      const result = getItem.call(this, key);
+      if (!interleaved && key === preference.POPOVER_PREFERENCE_KEY) {
+        interleaved = true;
+        remoteWindow.setPopoverAutoOpen(false);
+      }
+      return result;
+    };
+    await React.act(async () => button().click());
+    dom.window.Storage.prototype.getItem = getItem;
+    assert.equal(interleaved, true);
+    assert.equal(button().getAttribute('aria-expanded'), 'false',
+      'a remote default change during the header close cannot turn it into an open');
+    assert.deepEqual([reads, starts], beforeClose, 'closing starts no new reads or Git watches');
+    dom.window.Storage.prototype.setItem = () => { throw new Error('quota exceeded'); };
+    await React.act(async () => document.querySelector('[role="switch"]').click());
+    assert.equal(document.querySelector('[role="switch"]').getAttribute('aria-checked'), 'false',
+      'the actual Settings switch remains usable when storage writes fail');
+    assert.equal(button().getAttribute('aria-expanded'), 'false');
+    await React.act(async () => button().click());
+    assert.equal(button().getAttribute('aria-expanded'), 'true', 'manual opening still works in memory');
+    assert.deepEqual(preference.readSessionMarkers(), ['s']);
+    await React.act(async () => root.unmount());
+    assert.equal(storageListeners.size, 0, 'unmount releases every storage subscription');
+    assert.equal(subscriptions, releases, 'all change subscriptions are released');
+    assert.equal(starts, stops, 'all Git watches are released');
+  } finally {
+    await React.act(async () => root.unmount());
+    for (const [key, descriptor] of originals) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key];
+    }
+    dom.window.close();
+  }
+});
+
+for (const failure of ['getter', 'getItem', 'setItem', 'removeItem']) {
+  test(`popover preferences retain a consistent page-local snapshot after ${failure} failure`, async () => {
+    const dom = new JSDOM('', { url: 'https://dsh.test' });
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
+    Object.defineProperty(globalThis, 'window', { value: dom.window, configurable: true });
+    const store = await load('popover-preference.ts');
+    const fail = () => { throw new Error('storage unavailable'); };
+    try {
+      store.setPopoverSessionOpened('s', false);
+      if (failure === 'getter') Object.defineProperty(dom.window, 'localStorage', { get: fail });
+      else dom.window.Storage.prototype[failure] = fail;
+      assert.deepEqual(store.readSessionMarkers(['s']), ['s']);
+      store.setPopoverAutoOpen(false);
+      assert.equal(store.readPopoverAutoOpen(), false, 'the switch must not bounce back');
+      assert.deepEqual(store.readSessionMarkers(['old']), [], 'the old default markers are cleared');
+      if (failure === 'setItem') {
+        const otherWindow = await load('popover-preference.ts');
+        assert.deepEqual(otherWindow.readPopoverPreference(), { autoOpen: true, markers: ['s'] },
+          'a failed publication leaves the complete persisted pair intact for other windows');
+      }
+      store.setPopoverSessionOpened('opened', true);
+      assert.deepEqual(store.readSessionMarkers(), ['opened']);
+      store.setPopoverAutoOpen(true);
+      assert.equal(store.readPopoverAutoOpen(), true);
+      assert.deepEqual(store.readSessionMarkers(), []);
+    } finally {
+      if (original) Object.defineProperty(globalThis, 'window', original); else delete globalThis.window;
+      dom.window.close();
+    }
+  });
+}
+
+test('unreadable storage uses the caller marker fallback on the first read', async () => {
+  const dom = new JSDOM('', { url: 'https://dsh.test' });
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', { value: dom.window, configurable: true });
+  try {
+    const store = await load('popover-preference.ts');
+    Object.defineProperty(dom.window, 'localStorage', { get() { throw new Error('denied'); } });
+    assert.deepEqual(store.readSessionMarkers(['s']), ['s']);
+    store.setPopoverAutoOpen(false);
+    assert.deepEqual(store.readSessionMarkers(['s']), [], 'new defaults do not reuse old fallback markers');
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'window', original); else delete globalThis.window;
+    dom.window.close();
+  }
+});
+
+test('cross-window default and subsequent manual override survive queued storage events', async () => {
+  const dom = new JSDOM('', { url: 'https://dsh.test' });
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', { value: dom.window, configurable: true });
+  try {
+    const reader = await load('popover-preference.ts');
+    const writer = await load('popover-preference.ts');
+    assert.equal(reader.readPopoverAutoOpen(), true);
+    writer.setPopoverAutoOpen(false);
+    writer.setPopoverSessionOpened('s', true);
+    assert.equal(reader.isPanelOpened(reader.readPopoverAutoOpen(), reader.readSessionMarkers(), 's'), true,
+      'a new-default marker is valid even if the reader has not observed the default change yet');
+    // Cold reads must reach the same result as already-mounted windows.
+    const cold = await load('popover-preference.ts');
+    assert.deepEqual(cold.readSessionMarkers(), ['s']);
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'window', original); else delete globalThis.window;
+    dom.window.close();
+  }
+});
+
+test('malformed marker JSON preserves the saved default and permits subsequent storage repairs', async () => {
+  const dom = new JSDOM('', { url: 'https://dsh.test' });
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', { value: dom.window, configurable: true });
+  try {
+    const store = await load('popover-preference.ts');
+    dom.window.localStorage.setItem(store.POPOVER_AUTO_OPEN_KEY, 'false');
+    dom.window.localStorage.setItem(store.POPOVER_SESSION_MARKERS_KEY, '{broken');
+    assert.equal(store.readPopoverAutoOpen(), false, 'bad markers cannot replace a valid saved default');
+    assert.deepEqual(store.readSessionMarkers(), []);
+    dom.window.localStorage.setItem(store.POPOVER_SESSION_MARKERS_KEY, JSON.stringify({ autoOpen: false, markers: ['s'] }));
+    assert.deepEqual(store.readSessionMarkers(), ['s'], 'bad JSON does not enter permanent I/O degradation');
+    dom.window.localStorage.setItem(store.POPOVER_AUTO_OPEN_KEY, 'true');
+    assert.equal(store.readPopoverAutoOpen(), true);
+    assert.deepEqual(store.readSessionMarkers(), [], 'old-default tagged markers are ignored');
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'window', original); else delete globalThis.window;
+    dom.window.close();
+  }
+});
+
+for (const autoOpen of [true, false]) {
+  test(`preference publication is atomic across every storage operation with default ${autoOpen}`, async () => {
+    const dom = new JSDOM('', { url: 'https://dsh.test' });
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
+    Object.defineProperty(globalThis, 'window', { value: dom.window, configurable: true });
+    try {
+      const writer = await load('popover-preference.ts');
+      const reader = await load('popover-preference.ts');
+      writer.setPopoverAutoOpen(autoOpen);
+      writer.setPopoverSessionOpened('s', !autoOpen);
+      const before = reader.readPopoverPreference();
+      const next = { autoOpen: !autoOpen, markers: [] };
+      const observed = [];
+      const storage = dom.window.Storage.prototype;
+      for (const name of ['setItem', 'removeItem']) {
+        const operation = storage[name];
+        storage[name] = function (...args) {
+          observed.push(reader.readPopoverPreference());
+          const result = operation.apply(this, args);
+          observed.push(reader.readPopoverPreference());
+          return result;
+        };
+      }
+      writer.setPopoverAutoOpen(!autoOpen);
+      assert.deepEqual(reader.readPopoverPreference(), next);
+      assert.ok(observed.length > 0);
+      for (const state of observed) {
+        assert.ok(JSON.stringify(state) === JSON.stringify(before) || JSON.stringify(state) === JSON.stringify(next),
+          'a reader sees only a complete old or complete new pair: ' + JSON.stringify(state));
+        assert.equal(reader.isPanelOpened(state.autoOpen, state.markers, 's'), !autoOpen,
+          'unchanged visibility never flips between individual Storage operations');
+      }
+    } finally {
+      if (original) Object.defineProperty(globalThis, 'window', original); else delete globalThis.window;
+      dom.window.close();
+    }
+  });
+}
+
+for (const pauseAt of ['auto', 'markers']) {
+  test(`legacy migration rereads the atomic record after a publication during ${pauseAt} read`, async () => {
+    const dom = new JSDOM('', { url: 'https://dsh.test' });
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
+    Object.defineProperty(globalThis, 'window', { value: dom.window, configurable: true });
+    try {
+      const writer = await load('popover-preference.ts');
+      const reader = await load('popover-preference.ts');
+      dom.window.localStorage.setItem(writer.POPOVER_AUTO_OPEN_KEY, 'true');
+      dom.window.localStorage.setItem(writer.POPOVER_SESSION_MARKERS_KEY, '["s"]');
+      const storage = dom.window.Storage.prototype;
+      const getItem = storage.getItem;
+      const pauseKey = pauseAt === 'auto' ? writer.POPOVER_AUTO_OPEN_KEY : writer.POPOVER_SESSION_MARKERS_KEY;
+      let published = false;
+      storage.getItem = function (key) {
+        const result = getItem.call(this, key);
+        if (!published && key === pauseKey) {
+          published = true;
+          writer.setPopoverAutoOpen(false);
+        }
+        return result;
+      };
+      assert.deepEqual(reader.readPopoverPreference(), { autoOpen: false, markers: [] },
+        'a committed pair replaces the whole interrupted legacy read');
+      assert.equal(published, true);
+      assert.deepEqual(storedSessionMarkers(dom), []);
+      assert.equal(dom.window.localStorage.getItem(writer.POPOVER_SESSION_MARKERS_KEY), '["s"]',
+        'migration does not mutate or delete the legacy keys');
+    } finally {
+      if (original) Object.defineProperty(globalThis, 'window', original); else delete globalThis.window;
+      dom.window.close();
+    }
+  });
+}
+
+for (const opened of [false, true]) {
+  test(`Session visibility intent ${opened} uses the latest default after a stale caller snapshot`, async () => {
+    const dom = new JSDOM('', { url: 'https://dsh.test' });
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
+    Object.defineProperty(globalThis, 'window', { value: dom.window, configurable: true });
+    try {
+      const writer = await load('popover-preference.ts');
+      const reader = await load('popover-preference.ts');
+      writer.setPopoverAutoOpen(!opened);
+      assert.equal(reader.readPopoverPreference().autoOpen, !opened, 'the caller initially observed the old default');
+      writer.setPopoverAutoOpen(opened);
+      reader.setPopoverSessionOpened('s', opened);
+      assert.deepEqual(reader.readPopoverPreference(), { autoOpen: opened, markers: [] },
+        'saving an absolute visibility retains the already-published remote default');
+    } finally {
+      if (original) Object.defineProperty(globalThis, 'window', original); else delete globalThis.window;
+      dom.window.close();
+    }
+  });
+}
+
+test('a concurrent default change cannot reinterpret a Session close operation', async () => {
+  const dom = new JSDOM('', { url: 'https://dsh.test' });
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', { value: dom.window, configurable: true });
+  try {
+    const writer = await load('popover-preference.ts');
+    const reader = await load('popover-preference.ts');
+    writer.setPopoverAutoOpen(true);
+    const getItem = dom.window.Storage.prototype.getItem;
+    let interrupted = false;
+    dom.window.Storage.prototype.getItem = function (key) {
+      const result = getItem.call(this, key);
+      if (!interrupted && key === writer.POPOVER_PREFERENCE_KEY) {
+        interrupted = true;
+        writer.setPopoverAutoOpen(false);
+      }
+      return result;
+    };
+    reader.setPopoverSessionOpened('s', false);
+    const state = reader.readPopoverPreference();
+    assert.equal(interrupted, true);
+    assert.equal(reader.isPanelOpened(state.autoOpen, state.markers, 's'), false,
+      'the final whole-record publication preserves the close intent');
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'window', original); else delete globalThis.window;
+    dom.window.close();
+  }
+});
+
+test('legacy arrays and storage events remain readable until the first atomic publication', async () => {
+  const dom = new JSDOM('', { url: 'https://dsh.test' });
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', { value: dom.window, configurable: true });
+  let unsubscribe;
+  try {
+    const store = await load('popover-preference.ts');
+    const observed = [];
+    unsubscribe = store.subscribePopoverAutoOpen(() => observed.push(store.readPopoverPreference()));
+    dom.window.localStorage.setItem(store.POPOVER_AUTO_OPEN_KEY, 'false');
+    dom.window.localStorage.setItem(store.POPOVER_SESSION_MARKERS_KEY, '["s"]');
+    dom.window.dispatchEvent(new dom.window.StorageEvent('storage', { key: store.POPOVER_AUTO_OPEN_KEY }));
+    assert.deepEqual(observed.at(-1), { autoOpen: false, markers: ['s'] });
+    dom.window.localStorage.setItem(store.POPOVER_SESSION_MARKERS_KEY, '["other"]');
+    dom.window.dispatchEvent(new dom.window.StorageEvent('storage', { key: store.POPOVER_SESSION_MARKERS_KEY }));
+    assert.deepEqual(observed.at(-1), { autoOpen: false, markers: ['other'] });
+    store.setPopoverSessionOpened('s', true);
+    const committed = { autoOpen: false, markers: ['other', 's'] };
+    assert.deepEqual(JSON.parse(dom.window.localStorage.getItem(store.POPOVER_PREFERENCE_KEY)), committed);
+    // After migration the old keys cannot override the authoritative complete record.
+    dom.window.localStorage.setItem(store.POPOVER_AUTO_OPEN_KEY, 'true');
+    dom.window.localStorage.setItem(store.POPOVER_SESSION_MARKERS_KEY, '[]');
+    assert.deepEqual(store.readPopoverPreference(), committed);
+    dom.window.localStorage.clear();
+    dom.window.dispatchEvent(new dom.window.StorageEvent('storage', { key: null }));
+    assert.deepEqual(observed.at(-1), { autoOpen: true, markers: [] });
+  } finally {
+    unsubscribe?.();
+    if (original) Object.defineProperty(globalThis, 'window', original); else delete globalThis.window;
     dom.window.close();
   }
 });
