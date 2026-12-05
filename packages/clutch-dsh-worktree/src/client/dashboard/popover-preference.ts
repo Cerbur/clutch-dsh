@@ -7,34 +7,121 @@
  * opens the panel until the user changes the preference or the Session marker.
  */
 
-/** Storage key for the Sessions whose panel state differs from the default. */
+/** Legacy storage key for Session overrides, read only until migration. */
 export const POPOVER_SESSION_MARKERS_KEY = 'clutch-dsh-worktree.popover-closed-sessions';
 
-/** Storage key holding the auto-open preference. */
+/** Legacy storage key holding the auto-open preference, read only until migration. */
 export const POPOVER_AUTO_OPEN_KEY = 'clutch-dsh-worktree.popover-auto-open';
+
+/** Atomic default-plus-markers record; the older keys are read-only migration inputs. */
+export const POPOVER_PREFERENCE_KEY = 'clutch-dsh-worktree.popover-preference';
 
 const MAX_SESSION_MARKERS = 10;
 
 const listeners = new Set<() => void>();
 
-function storage(): Storage | undefined {
-  try {
-    return typeof window === 'undefined' ? undefined : window.localStorage;
-  } catch {
-    return undefined;
+interface PopoverPreference {
+  readonly autoOpen: boolean;
+  readonly markers: readonly string[];
+}
+
+let owner: Window | undefined;
+let snapshot: PopoverPreference | undefined;
+let memoryOnly = false;
+let ignoredMarkers: string | null | undefined;
+
+function currentWindow(): Window | undefined {
+  const current = typeof window === 'undefined' ? undefined : window;
+  if (owner !== current) {
+    owner = current;
+    snapshot = undefined;
+    memoryOnly = false;
+    ignoredMarkers = undefined;
   }
+  return current;
+}
+
+function normalizeMarkers(markers: readonly string[]): string[] {
+  return [...new Set(markers)].slice(-MAX_SESSION_MARKERS);
+}
+
+function parseMarkers(raw: string | null): unknown {
+  try {
+    return JSON.parse(raw ?? '[]');
+  } catch {
+    // Invalid marker data is recoverable independently of storage availability.
+    return [];
+  }
+}
+
+function committedPreference(raw: string | null): PopoverPreference | undefined {
+  const value = parseMarkers(raw);
+  if (value === null || typeof value !== 'object' || !('autoOpen' in value) ||
+      typeof value.autoOpen !== 'boolean' || !('markers' in value)) return undefined;
+  return { autoOpen: value.autoOpen, markers: Array.isArray(value.markers)
+    ? normalizeMarkers(value.markers.filter((id): id is string => typeof id === 'string')) : [] };
+}
+
+function readPreference(fallback: readonly string[] = []): PopoverPreference {
+  const current = currentWindow();
+  if (!memoryOnly && current) {
+    try {
+      const storage = current.localStorage;
+      let next = committedPreference(storage.getItem(POPOVER_PREFERENCE_KEY));
+      if (!next) {
+        const autoOpen = storage.getItem(POPOVER_AUTO_OPEN_KEY) !== 'false';
+        const raw = storage.getItem(POPOVER_SESSION_MARKERS_KEY);
+        // A legacy default change must never reinterpret its old markers.
+        // Keep ignoring those bytes until that window clears/replaces them.
+        if (snapshot && snapshot.autoOpen !== autoOpen) ignoredMarkers = raw;
+        else if (ignoredMarkers !== raw) ignoredMarkers = undefined;
+        const value = parseMarkers(raw);
+        // Also accept tagged markers written by the earlier two-key format.
+        const stored = value !== null && typeof value === 'object' && 'autoOpen' in value && 'markers' in value
+          ? value : undefined;
+        const candidates: unknown = stored ? (stored.autoOpen === autoOpen ? stored.markers : [])
+          : ignoredMarkers !== undefined ? [] : value;
+        const markers = Array.isArray(candidates)
+          ? normalizeMarkers(candidates.filter((id): id is string => typeof id === 'string')) : [];
+        // A writer may publish while the legacy keys are being read. Its single
+        // complete record takes precedence over every part of that legacy read.
+        next = committedPreference(storage.getItem(POPOVER_PREFERENCE_KEY)) ?? { autoOpen, markers };
+      }
+      if (!snapshot || snapshot.autoOpen !== next.autoOpen ||
+          JSON.stringify(snapshot.markers) !== JSON.stringify(next.markers)) snapshot = next;
+    } catch {
+      // Once storage fails, the whole pair stays page-local. Reading a partially
+      // persisted pair later could apply markers under the wrong default.
+      memoryOnly = true;
+    }
+  }
+  return snapshot ??= { autoOpen: true, markers: normalizeMarkers(fallback) };
+}
+
+/** Stable, consistent default-plus-markers snapshot for mounted surfaces. */
+export function readPopoverPreference(): PopoverPreference {
+  return readPreference();
+}
+
+function notify(): void {
+  for (const listener of [...listeners]) listener();
+}
+
+function persistPreference(): void {
+  try {
+    if (!memoryOnly) owner?.localStorage.setItem(POPOVER_PREFERENCE_KEY, JSON.stringify(snapshot));
+  } catch {
+    memoryOnly = true;
+  }
+  notify();
 }
 
 /**
  * Read the auto-open preference.
- * @returns `false` only when the stored value is the string `false`.
+ * @returns the page's current default, initially on unless storage says `false`.
  */
 export function readPopoverAutoOpen(): boolean {
-  try {
-    return storage()?.getItem(POPOVER_AUTO_OPEN_KEY) !== 'false';
-  } catch {
-    return true;
-  }
+  return readPreference().autoOpen;
 }
 
 /**
@@ -43,26 +130,20 @@ export function readPopoverAutoOpen(): boolean {
  * @returns unique Session ids, most recent last.
  */
 export function readSessionMarkers(fallback: readonly string[] = []): string[] {
-  try {
-    const value: unknown = JSON.parse(storage()?.getItem(POPOVER_SESSION_MARKERS_KEY) ?? '[]');
-    return Array.isArray(value)
-      ? [...new Set(value.filter((id): id is string => typeof id === 'string'))].slice(-MAX_SESSION_MARKERS)
-      : [];
-  } catch {
-    return [...fallback];
-  }
+  return [...readPreference(fallback).markers];
 }
 
 /**
- * Store the Session markers.
- * @param markers - Session ids whose panel state differs from the default.
+ * Save a Session's target visibility as one complete preference operation.
+ * @param sessionId - Session to update.
+ * @param opened - requested visibility, independent of any caller's old snapshot.
  */
-export function writeSessionMarkers(markers: readonly string[]): void {
-  try {
-    storage()?.setItem(POPOVER_SESSION_MARKERS_KEY, JSON.stringify(markers));
-  } catch {
-    /* Keep the in-memory preference. */
-  }
+export function setPopoverSessionOpened(sessionId: string, opened: boolean): void {
+  const current = readPreference();
+  snapshot = { autoOpen: current.autoOpen,
+    markers: updateSessionMarkers(current.markers, sessionId, opened === current.autoOpen) };
+  ignoredMarkers = undefined;
+  persistPreference();
 }
 
 /**
@@ -92,14 +173,28 @@ export function isPanelOpened(autoOpen: boolean, markers: readonly string[], ses
 }
 
 /**
- * Subscribe to preference changes made in this document.
- * @param listener - called after every successful write.
+ * Subscribe to the pair's local writes and other windows' storage changes.
+ * @param listener - called after a local write or relevant storage event.
  * @returns unsubscribe handle.
  */
 export function subscribePopoverAutoOpen(listener: () => void): () => void {
+  const current = currentWindow();
+  const sync = (event: StorageEvent) => {
+    if (event.key === POPOVER_PREFERENCE_KEY || event.key === POPOVER_AUTO_OPEN_KEY ||
+        event.key === POPOVER_SESSION_MARKERS_KEY || event.key === null) {
+      try {
+        if (event.storageArea && event.storageArea !== current?.localStorage) return;
+      } catch {
+        return;
+      }
+      listener();
+    }
+  };
   listeners.add(listener);
+  current?.addEventListener('storage', sync);
   return () => {
     listeners.delete(listener);
+    current?.removeEventListener('storage', sync);
   };
 }
 
@@ -109,11 +204,8 @@ export function subscribePopoverAutoOpen(listener: () => void): () => void {
  * @param open - whether the panel opens by default for unmarked Sessions.
  */
 export function setPopoverAutoOpen(open: boolean): void {
-  try {
-    storage()?.setItem(POPOVER_AUTO_OPEN_KEY, String(open));
-    storage()?.removeItem(POPOVER_SESSION_MARKERS_KEY);
-  } catch {
-    /* Keep the in-memory value; the next read falls back to the default. */
-  }
-  for (const listener of [...listeners]) listener();
+  readPreference();
+  snapshot = { autoOpen: open, markers: [] };
+  ignoredMarkers = undefined;
+  persistPreference();
 }

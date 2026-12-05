@@ -520,6 +520,16 @@ open; with it off, every Session starts collapsed. The header button or Escape s
 of the default as that Session's marker in localStorage, and returning to the default drops the
 marker. Only the 10 most recently marked Sessions are retained, so other Sessions follow the
 default. Changing the preference clears the markers, which describe the previous default.
+Mounted panels and the Settings switch also follow changes from another same-origin window,
+including clearing browser storage. The default and Session markers change together: a panel
+that remains open keeps its reads and listeners, and one that remains closed starts none.
+Even while another window saves a preference, readers see only the complete previous or
+complete next state. Simultaneous changes use the last successfully saved complete preference;
+a manual open or close is saved as the requested visibility, without reinterpreting old markers.
+If browser storage fails, manual toggles and Settings keep working for the current page;
+reload returns to the last successfully saved preferences.
+Invalid Session-marker data is ignored without changing the saved default. Corrected browser
+storage is read normally afterward.
 There is no close button; conversation clicks keep it visible.
 The panel is up to 256px wide, uses a frosted glass background with a light shadow and slides in from the right and out toward the right; reduced-motion
 preferences disable these animations. Reads and listeners stop immediately when closing,

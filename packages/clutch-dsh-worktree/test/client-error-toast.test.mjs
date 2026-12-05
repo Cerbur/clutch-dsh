@@ -12,6 +12,7 @@ import { en, zh } from '../lib/client/locales.js';
 import { WORKTREE_TOOL_IDS } from '../lib/contract/tool-settings.js';
 import { worktreeNotifications } from '../lib/client/surface/notification-center.js';
 import { toWorktreeViewError } from '../lib/client/view/worktree-view-errors.js';
+import * as popoverPreference from '../lib/client/dashboard/popover-preference.js';
 
 test('every contract error has translated problem and recovery copy, without raw diagnostics', () => {
   for (const locale of [en, zh]) {
@@ -325,6 +326,7 @@ test('Settings renders contextual explanations, original diagnostics and safe re
     './ToolSettings.js': { ToolSettings: 'ToolSettings' },
     '../PluginAttribution.js': { PluginAttribution: 'PluginAttribution' },
     './settings.css': { default: {} },
+    '../dashboard/popover-preference.js': popoverPreference,
   });
   let retried = 0, closed = 0;
   const reportId = { sequence: 1 };
@@ -652,6 +654,7 @@ test('Settings opens Errors tab for reported entries, distinguishes reported fro
     './ToolSettings.js': { ToolSettings: 'ToolSettings' },
     '../PluginAttribution.js': { PluginAttribution: 'PluginAttribution' },
     './settings.css': { default: {} },
+    '../dashboard/popover-preference.js': popoverPreference,
   });
   const reportId = center.report({ key: 'reported-only', text: 'Reported failure' });
   await Promise.resolve();

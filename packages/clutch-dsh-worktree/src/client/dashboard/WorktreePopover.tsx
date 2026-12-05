@@ -22,12 +22,9 @@ import type { NativeChangesResult } from './git/native-changes-navigation.js';
 import { PluginAttribution } from '../PluginAttribution.js';
 import {
   isPanelOpened,
-  POPOVER_SESSION_MARKERS_KEY,
-  readPopoverAutoOpen,
-  readSessionMarkers,
+  readPopoverPreference,
   subscribePopoverAutoOpen,
-  updateSessionMarkers,
-  writeSessionMarkers,
+  setPopoverSessionOpened,
 } from './popover-preference.js';
 
 export interface WorktreePopoverServices {
@@ -46,10 +43,9 @@ export type WorktreePopoverProps = DashboardHeaderActionProps & WorktreePopoverS
 
 export function WorktreePopover(props: WorktreePopoverProps) {
   const context = props.useWorktreeContext((value) => value);
-  const autoOpen = useSyncExternalStore(subscribePopoverAutoOpen, readPopoverAutoOpen);
-  const [closedSessions, setClosedSessions] = useState(readSessionMarkers);
+  const { autoOpen, markers } = useSyncExternalStore(subscribePopoverAutoOpen, readPopoverPreference);
   const sessionId = String(props.sessionId);
-  const opened = isPanelOpened(autoOpen, closedSessions, sessionId);
+  const opened = isPanelOpened(autoOpen, markers, sessionId);
   const dashboard = useSyncExternalStore(props.dashboardStore.subscribe, props.dashboardStore.getSnapshot);
   const [uncoveredSession, setUncoveredSession] = useState<string>();
   const focusRequested = useRef(false);
@@ -62,9 +58,7 @@ export function WorktreePopover(props: WorktreePopoverProps) {
   const [retainedSession, setRetainedSession] = useState<string>();
   const present = !suppressed && (visible || retainedSession === sessionId);
   const saveOpen = (value: boolean) => {
-    const next = updateSessionMarkers(readSessionMarkers(closedSessions), sessionId, value === autoOpen);
-    setClosedSessions(next);
-    writeSessionMarkers(next);
+    setPopoverSessionOpened(sessionId, value);
   };
   const close = () => saveOpen(false);
   useLayoutEffect(() => {
@@ -88,14 +82,6 @@ export function WorktreePopover(props: WorktreePopoverProps) {
     const timer = window.setTimeout(() => setRetainedSession(undefined), 220);
     return () => window.clearTimeout(timer);
   }, [visible, sessionId, suppressed, retainedSession]);
-  useEffect(() => { setClosedSessions(readSessionMarkers()); }, [autoOpen]);
-  useEffect(() => {
-    const sync = (event: StorageEvent) => {
-      if (event.key === POPOVER_SESSION_MARKERS_KEY || event.key === null) setClosedSessions(readSessionMarkers());
-    };
-    window.addEventListener('storage', sync);
-    return () => window.removeEventListener('storage', sync);
-  }, []);
   useEffect(() => {
     if (!visible) { focusRequested.current = false; return; }
     if (focusRequested.current) panel.current?.focus({ preventScroll: true });
