@@ -514,10 +514,13 @@ receives the saved Worktree Base and switches to branch scope; this includes unc
 changes. Unsupported versions retain native choices. The uncommitted-change row opens
 the full Git & Changes view.
 
-The header button toggles the panel and highlights while open. Every Session defaults to open.
-Closing via the header or Escape stores that Session's closed marker in localStorage; manually
-opening removes its marker. Only the 10 most recently closed Sessions are retained, so other
-Sessions remain visible by default. There is no close button; conversation clicks keep it visible.
+The header button toggles the panel and highlights while open. **Settings → Worktree → General**
+offers **Open the Worktree panel automatically**, on by default. With it on, every Session starts
+open; with it off, every Session starts collapsed. The header button or Escape stores the opposite
+of the default as that Session's marker in localStorage, and returning to the default drops the
+marker. Only the 10 most recently marked Sessions are retained, so other Sessions follow the
+default. Changing the preference clears the markers, which describe the previous default.
+There is no close button; conversation clicks keep it visible.
 The panel is up to 256px wide, uses a frosted glass background with a light shadow and slides in from the right and out toward the right; reduced-motion
 preferences disable these animations. Reads and listeners stop immediately when closing,
 while the exit animation retains only the existing visual content.

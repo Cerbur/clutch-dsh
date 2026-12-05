@@ -20,6 +20,15 @@ import { WorktreeBaselineEditor, useWorktreeBaselineSync } from './WorktreeDashb
 import styles from './worktree-popover.css';
 import type { NativeChangesResult } from './git/native-changes-navigation.js';
 import { PluginAttribution } from '../PluginAttribution.js';
+import {
+  isPanelOpened,
+  POPOVER_SESSION_MARKERS_KEY,
+  readPopoverAutoOpen,
+  readSessionMarkers,
+  subscribePopoverAutoOpen,
+  updateSessionMarkers,
+  writeSessionMarkers,
+} from './popover-preference.js';
 
 export interface WorktreePopoverServices {
   readonly dashboardStore: SnapshotStore<DashboardSelection | undefined>;
@@ -35,23 +44,12 @@ export interface WorktreePopoverServices {
 }
 export type WorktreePopoverProps = DashboardHeaderActionProps & WorktreePopoverServices;
 
-export const POPOVER_CLOSED_SESSIONS_KEY = 'clutch-dsh-worktree.popover-closed-sessions';
-export function updateClosedSessions(sessions: readonly string[], sessionId: string, opened: boolean): string[] {
-  const remaining = sessions.filter((id) => id !== sessionId);
-  return [...new Set(opened ? remaining : [...remaining, sessionId])].slice(-10);
-}
-function readClosedSessions(fallback: string[] = []): string[] {
-  try {
-    const value: unknown = JSON.parse(window.localStorage.getItem(POPOVER_CLOSED_SESSIONS_KEY) ?? '[]');
-    return Array.isArray(value) ? [...new Set(value.filter((id): id is string => typeof id === 'string'))].slice(-10) : [];
-  } catch { return fallback; }
-}
-
 export function WorktreePopover(props: WorktreePopoverProps) {
   const context = props.useWorktreeContext((value) => value);
-  const [closedSessions, setClosedSessions] = useState(() => readClosedSessions());
+  const autoOpen = useSyncExternalStore(subscribePopoverAutoOpen, readPopoverAutoOpen);
+  const [closedSessions, setClosedSessions] = useState(readSessionMarkers);
   const sessionId = String(props.sessionId);
-  const opened = !closedSessions.includes(sessionId);
+  const opened = isPanelOpened(autoOpen, closedSessions, sessionId);
   const dashboard = useSyncExternalStore(props.dashboardStore.subscribe, props.dashboardStore.getSnapshot);
   const [uncoveredSession, setUncoveredSession] = useState<string>();
   const focusRequested = useRef(false);
@@ -64,9 +62,9 @@ export function WorktreePopover(props: WorktreePopoverProps) {
   const [retainedSession, setRetainedSession] = useState<string>();
   const present = !suppressed && (visible || retainedSession === sessionId);
   const saveOpen = (value: boolean) => {
-    const next = updateClosedSessions(readClosedSessions(closedSessions), sessionId, value);
+    const next = updateSessionMarkers(readSessionMarkers(closedSessions), sessionId, value === autoOpen);
     setClosedSessions(next);
-    try { window.localStorage.setItem(POPOVER_CLOSED_SESSIONS_KEY, JSON.stringify(next)); } catch { /* Keep the in-memory preference. */ }
+    writeSessionMarkers(next);
   };
   const close = () => saveOpen(false);
   useLayoutEffect(() => {
@@ -90,9 +88,10 @@ export function WorktreePopover(props: WorktreePopoverProps) {
     const timer = window.setTimeout(() => setRetainedSession(undefined), 220);
     return () => window.clearTimeout(timer);
   }, [visible, sessionId, suppressed, retainedSession]);
+  useEffect(() => { setClosedSessions(readSessionMarkers()); }, [autoOpen]);
   useEffect(() => {
     const sync = (event: StorageEvent) => {
-      if (event.key === POPOVER_CLOSED_SESSIONS_KEY || event.key === null) setClosedSessions(readClosedSessions());
+      if (event.key === POPOVER_SESSION_MARKERS_KEY || event.key === null) setClosedSessions(readSessionMarkers());
     };
     window.addEventListener('storage', sync);
     return () => window.removeEventListener('storage', sync);
