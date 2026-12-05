@@ -1,6 +1,6 @@
 # @cerbur/clutch-dsh-worktree Release Log
 
-## 0.2.0 — 2026-12-06
+## 0.1.45 — 2026-12-06
 
 ### 中文
 
