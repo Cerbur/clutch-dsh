@@ -32,8 +32,16 @@ native More. Exact adjacency to the sidebar toggle is not exposed by the DSH slo
   resize and viewport changes; do not anchor placement to the trigger button.
   Conversation clicks/focus leave the panel open.
   Header toggle and Escape dismiss it, with nested-modal Escape ownership.
-  Default every Session to open; persist a maximum of ten recently closed Session IDs in
-  localStorage. Opening removes its marker; oldest markers are evicted. Session switching
+  Default every Session to open, with a browser-local Settings switch to start collapsed;
+  persist a maximum of ten Session overrides in localStorage. Closing adds a marker when
+  auto-open is on; opening adds one when it is off; returning to the default removes it.
+  Changing the default clears markers in the same atomic storage record. Legacy keys are
+  migration inputs only; readers recheck for a committed record after reading them. Save a
+  Session's absolute visibility inside the preference module, without passing markers derived
+  from a caller's old default. Concurrent complete publications use the last successful write.
+  Local and cross-window updates
+  never restart reads/listeners for an unchanged visibility; storage failures retain the complete
+  pair in memory until reload. Oldest markers are evicted. Session switching
   applies that Session's marker without taking focus. Dashboard suppresses the panel without saving a close.
   Use a light shadow, right-to-left entry and left-to-right exit; honour reduced motion.
   Retain inert visual content only during exit while immediately stopping all reads and listeners.
