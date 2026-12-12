@@ -4,8 +4,29 @@ import path from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { registerWorktreeTools } from '../lib/tool/index.js';
+import { sessionBound } from '../lib/host/session-tools.js';
 import { providerError } from '../lib/provider/types.js';
+
+async function installRoot(ctx, load, mode, root) {
+  const { ToolStep, NativeToolRegistry } = await load('@deepseek-ai/dsh-tools/pipeline');
+  let ptc;
+  if (mode === 'ptc') {
+    ctx.provide('ptcRuntime', { language: 'typescript', programFormat: 'script' });
+    const installed = createRequire(path.join(root, 'packages/core/tool-registry-ptc/package.json'));
+    const { PtcToolRegistry } = await import(pathToFileURL(installed.resolve('@deepseek-ai/dsh-tool-registry-ptc')).href);
+    ptc = new PtcToolRegistry(ctx, { name: 'run_code', config: {}, host: 'bound' });
+    ptc.mountRoot();
+  } else {
+    ctx.tools.setRoot(new NativeToolRegistry());
+  }
+  return (agent) => {
+    const toolStep = ToolStep.capture(ctx.tools, agent);
+    const entries = ptc ? ptc.bindings(agent, toolStep) : toolStep.declarations;
+    return { toolStep, tools: new Map(entries.map((tool) => [tool.name, tool])) };
+  };
+}
 
 for (const mode of ['native', 'ptc']) for (const scope of ['local', 'worktree'])
 test(`current DSH admits automatic ${scope} tools before first ${mode} assembly and shares selection reads`, async (t) => {
@@ -13,33 +34,29 @@ test(`current DSH admits automatic ${scope} tools before first ${mode} assembly 
   if (!root) return t.skip('Set DSH_NATIVE_SOURCE to exercise current step admission.');
   const installed = createRequire(path.join(root, 'packages/core/agent-loop/package.json'));
   const load = (name) => import(pathToFileURL(installed.resolve(name)).href);
-  const [{ Context }, { default: Llm }, { default: Sessions, SessionId },
+  const [{ Context }, { default: Llm }, { SessionId }, { default: Sessions }, { default: Data },
     { default: Projections }, { default: Prompt }, { default: Tools },
     { default: Agents }, { default: Loop }] = await Promise.all([
-    load('@deepseek-ai/cordis'), load('@deepseek-ai/dsh-llm'), load('@deepseek-ai/dsh-session'),
+    load('@deepseek-ai/cordis'), load('@deepseek-ai/dsh-llm'), load('@deepseek-ai/dsh-session'), load('@deepseek-ai/dsh-session-store'), load('@deepseek-ai/dsh-session-data-persisted'),
     load('@deepseek-ai/dsh-session-projection'), load('@deepseek-ai/dsh-system-prompt'),
     load('@deepseek-ai/dsh-tools'), load('@deepseek-ai/dsh-agent'), load('@deepseek-ai/dsh-agent-loop'),
   ]);
   const ctx = new Context();
   t.after(() => ctx.fiber.dispose());
-  for (const plugin of [Llm, Sessions, Projections, Prompt, Tools, Agents]) await ctx.plugin(plugin);
-  assert.equal(typeof ctx.tools.resolve, 'function', 'this integration requires step-admission DSH');
-  if (mode === 'ptc') {
-    ctx.provide('ptcRuntime', { language: 'typescript', programFormat: 'script' });
-  }
-  const executor = createRequire(path.join(root, `packages/core/tool-executor-${mode}/package.json`));
-  await ctx.plugin(await import(pathToFileURL(executor.resolve(`@deepseek-ai/dsh-tool-executor-${mode}`)).href));
-  await ctx.plugin(Loop, { agents: [] });
+  for (const plugin of [Llm, Sessions, Data, Projections, Prompt, Tools, Agents]) await ctx.plugin(plugin);
+  const capture = await installRoot(ctx, load, mode, root);
+  await ctx.plugin(Loop, {});
   const headers = new Map();
   const create = async (id) => {
-    const { agent } = await ctx.agents.create({ sessionId: SessionId(id), agentOptions: { provider: 'mock', model: 'model' }, meta: { cwd: '/project' } });
     headers.set(id, { sessionId: id, workspaceId: 'ws', cwd: scope === 'local' ? '/project' : '/worktree' });
+    const { agent } = await ctx.agents.create({ sessionId: SessionId(id), agentOptions: { provider: 'mock', model: 'model' }, meta: { cwd: '/project' } });
     return agent;
   };
   const existing = await create('existing');
   let selection = { enabled: true, tools: ['clutch_list_worktrees', 'clutch_list_models'] };
   let reads = 0;
   let gitReads = 0;
+  let notify;
   let command;
   ctx.provide('commands', { register(value) { command = value; return () => {}; } });
   const owner = await ctx.plugin(async (inner) => registerWorktreeTools(inner, {
@@ -49,7 +66,7 @@ test(`current DSH admits automatic ${scope} tools before first ${mode} assembly 
         assert.equal(target.kind, scope);
         reads++;
         return selection;
-      }, subscribe: () => () => {},
+      }, subscribe: (listener) => { notify = listener; return () => {}; },
     },
     dsh: { getSession: async (id) => headers.get(id), getWorkspace: async () => ({ workspaceId: 'ws', rootPath: '/project' }) },
     manager: {
@@ -62,15 +79,18 @@ test(`current DSH admits automatic ${scope} tools before first ${mode} assembly 
   }));
   const fresh = await create('fresh');
   const signal = new globalThis.AbortController().signal;
-  const resolve = (agent, control = signal) => ctx.tools.resolve({ agent, modelSelection: agent.model.current(), signal: control });
-  const before = reads;
-  const sets = await Promise.all([resolve(existing), resolve(fresh)]);
-  assert.equal(reads - before, 2, 'one preferences read per Agent/step, not per registered tool');
+  const sets = [capture(existing), capture(fresh)];
+  assert.equal(reads, 2, 'one preferences read per Agent, not per registered tool');
   for (const [i, agent] of [existing, fresh].entries()) {
-    const toolSet = sets[i];
-    assert.deepEqual([...toolSet.view(agent).keys()].sort(), selection.tools.toSorted());
-    assert.equal(toolSet.view(agent === existing ? fresh : existing).size, 0, 'admission is exact-Agent scoped');
-    const assembled = await ctx.systemPrompt.assemble({ agent, scope: agent, signal, toolSet });
+    const { toolStep, tools } = sets[i];
+    assert.equal(toolStep.agent, agent);
+    assert.deepEqual([...tools.keys()].sort(), selection.tools.toSorted());
+    const other = agent === existing ? fresh : existing;
+    for (const tool of tools.values()) {
+      assert.notEqual(tool, sets[1 - i].tools.get(tool.name));
+      await assert.rejects(tool.execute({}, { agent: other, signal }), /calling Session/);
+    }
+    const assembled = await ctx.systemPrompt.assemble({ agent, scope: agent, signal, toolStep });
     assert.match(assembled.sections.find((s) => s.name === 'clutch-worktree:delegation').text, /clutch_list_worktrees/);
     if (mode === 'native') assert.deepEqual(assembled.tools.map((tool) => tool.name).sort(), selection.tools.toSorted());
     else {
@@ -79,28 +99,37 @@ test(`current DSH admits automatic ${scope} tools before first ${mode} assembly 
       for (const name of selection.tools) assert.ok(sdk.includes(name), 'first SDK includes ' + name);
       assert.ok(!sdk.includes('clutch_report_result'), 'reporting is never granted by ordinary automatic injection');
     }
-    toolSet.dispose();
-    assert.equal(toolSet.view(agent).size, 0);
   }
   await command.handler({ agent: existing, rawInput: '', signal });
-  const combined = await resolve(existing);
-  assert.ok(combined.view(existing).has('clutch_list_sessions'), 'command adds General selection to automatic capabilities');
-  combined.dispose();
+  assert.ok(capture(existing).tools.has('clutch_list_sessions'), 'command adds General selection to automatic capabilities');
+  assert.ok(!capture(fresh).tools.has('clutch_list_sessions'), 'command is exact-Agent scoped');
+  const beforeGit = gitReads;
   selection = { enabled: false, tools: [] };
   const disabled = await create('disabled');
-  const beforeGit = gitReads;
-  const empty = await resolve(disabled);
-  assert.equal(empty.view(disabled).size, 0);
+  assert.equal(capture(disabled).tools.size, 0);
   assert.equal(gitReads, beforeGit, 'disabled preferences do not probe managed Worktree Git state');
-  const retained = await resolve(existing);
-  assert.equal(retained.view(existing).size, 3, 'previously enabled capabilities retain Agent lifetime');
+  const retained = capture(existing);
+  assert.equal(retained.tools.size, 3, 'previously enabled capabilities retain Agent lifetime');
+  await sessionBound(fresh, signal);
+  assert.equal(capture(fresh).tools.size, 0, 'a newly bound Session discards provisional selections');
+  selection = { enabled: true, tools: ['clutch_list_models'] };
+  const target = { kind: scope, workspaceId: 'ws', ...(scope === 'worktree' ? { worktreeId: 'wt' } : {}) };
+  const beforeUpdate = reads;
+  notify({ ...target, workspaceId: 'other' }, selection);
+  if (scope === 'worktree') notify({ ...target, worktreeId: 'other' }, selection);
+  await setImmediate();
+  assert.equal(reads, beforeUpdate, 'unrelated scopes do not trigger reads');
+  notify(target, selection);
+  await setImmediate();
+  assert.deepEqual([...capture(fresh).tools.keys()], selection.tools);
+  assert.equal(capture(existing).tools.size, 3);
   const cancelled = new globalThis.AbortController();
   cancelled.abort();
-  await assert.rejects(resolve(disabled, cancelled.signal), /abort/i);
+  await assert.rejects(sessionBound(disabled, cancelled.signal), /abort/i);
   await owner.dispose();
-  assert.equal(retained.view(existing).size, 0, 'unload revokes already admitted definitions');
-  retained.dispose();
-  empty.dispose();
+  assert.equal(capture(existing).tools.size, 0);
+  for (const tool of retained.tools.values())
+    await assert.rejects(tool.execute({}, { agent: existing, signal }), /disposed/);
 });
 
 for (const mode of ['native', 'ptc']) for (const scope of ['local', 'worktree'])
@@ -109,20 +138,18 @@ test(`current ${mode}/${scope} automatic probe failures preserve ordinary reques
   if (!root) return t.skip('Set DSH_NATIVE_SOURCE to exercise current step admission.');
   const installed = createRequire(path.join(root, 'packages/core/agent-loop/package.json'));
   const load = (name) => import(pathToFileURL(installed.resolve(name)).href);
-  const [{ Context }, { default: Llm, LlmAdapter, createUserMessage }, { default: Sessions, SessionId },
+  const [{ Context }, { default: Llm, LlmAdapter, createUserMessage }, { SessionId }, { default: Sessions }, { default: Data },
     { default: Projections }, { default: Prompt }, { default: Tools },
     { default: Agents }, { default: Loop }] = await Promise.all([
-    load('@deepseek-ai/cordis'), load('@deepseek-ai/dsh-llm'), load('@deepseek-ai/dsh-session'),
+    load('@deepseek-ai/cordis'), load('@deepseek-ai/dsh-llm'), load('@deepseek-ai/dsh-session'), load('@deepseek-ai/dsh-session-store'), load('@deepseek-ai/dsh-session-data-persisted'),
     load('@deepseek-ai/dsh-session-projection'), load('@deepseek-ai/dsh-system-prompt'),
     load('@deepseek-ai/dsh-tools'), load('@deepseek-ai/dsh-agent'), load('@deepseek-ai/dsh-agent-loop'),
   ]);
   const ctx = new Context();
   t.after(() => ctx.fiber.dispose());
-  for (const plugin of [Llm, Sessions, Projections, Prompt, Tools, Agents]) await ctx.plugin(plugin);
-  if (mode === 'ptc') ctx.provide('ptcRuntime', { language: 'typescript', programFormat: 'script' });
-  const executor = createRequire(path.join(root, `packages/core/tool-executor-${mode}/package.json`));
-  await ctx.plugin(await import(pathToFileURL(executor.resolve(`@deepseek-ai/dsh-tool-executor-${mode}`)).href));
-  await ctx.plugin(Loop, { agents: [] });
+  for (const plugin of [Llm, Sessions, Data, Projections, Prompt, Tools, Agents]) await ctx.plugin(plugin);
+  const capture = await installRoot(ctx, load, mode, root);
+  await ctx.plugin(Loop, {});
   const requests = [];
   class Adapter extends LlmAdapter {
     async *stream(request) {
@@ -163,7 +190,7 @@ test(`current ${mode}/${scope} automatic probe failures preserve ordinary reques
     manager: {
       listBindings: async () => {
         probe('listBindings');
-        return scope === 'local' ? [] : [{ sessionId: current.session.id, workspaceId: 'ws', worktreeId: 'wt', status: 'active' }];
+        return scope === 'local' ? [] : [{ sessionId: current, workspaceId: 'ws', worktreeId: 'wt', status: 'active' }];
       },
       listWorktrees: async () => { probe('listWorktrees'); return [{ workspaceId: 'ws', worktreeId: 'wt', absolutePath: '/worktree', status: 'active', health: 'ready' }]; },
       resolveRuntimeCwd: async () => {
@@ -178,21 +205,19 @@ test(`current ${mode}/${scope} automatic probe failures preserve ordinary reques
   let current;
   let serial = 0;
   const create = async () => {
-    const { agent } = await ctx.agents.create({ sessionId: SessionId('probe-' + serial++), agentOptions: { provider: 'mock', model: 'model' }, meta: { cwd: '/project' } });
-    current = agent;
+    current = 'probe-' + serial++;
+    const { agent } = await ctx.agents.create({ sessionId: SessionId(current), agentOptions: { provider: 'mock', model: 'model' }, meta: { cwd: '/project' } });
     return agent;
   };
   const signal = new globalThis.AbortController().signal;
-  const resolve = (agent, control = signal) => ctx.tools.resolve({ agent, modelSelection: agent.model.current(), signal: control });
   for (automatic of [false, true]) for (failure of ['getSession', 'settings', 'listBindings', 'listWorktrees', 'authorize']) {
-    const agent = await create();
     const before = probes;
-    const set = await resolve(agent);
-    assert.ok(set.view(agent).has('ordinary_native_tool'));
-    assert.equal(set.view(agent).has('clutch_list_worktrees'), automatic && scope === 'local' && failure === 'listWorktrees');
-    assert.equal(set.view(agent).has('clutch_report_result'), false);
+    const agent = await create();
+    const set = capture(agent);
+    assert.ok(set.tools.has('ordinary_native_tool'));
+    assert.equal(set.tools.has('clutch_list_worktrees'), automatic && scope === 'local' && failure === 'listWorktrees');
+    assert.equal(set.tools.has('clutch_report_result'), false);
     if (automatic && (scope === 'worktree' || failure !== 'listWorktrees')) assert.equal(probes, before + 1);
-    set.dispose();
     const count = requests.length;
     agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'ordinary request' }] }));
     await agent.whenIdle();
@@ -204,40 +229,38 @@ test(`current ${mode}/${scope} automatic probe failures preserve ordinary reques
   automatic = true;
   failure = undefined;
   const retained = await create();
-  const healthy = await resolve(retained);
-  assert.ok(healthy.view(retained).has('clutch_list_worktrees'));
-  healthy.dispose();
+  assert.ok(capture(retained).tools.has('clutch_list_worktrees'));
   selected = ['clutch_list_worktrees', 'clutch_list_models'];
   failure = 'listBindings';
-  const degraded = await resolve(retained);
-  assert.ok(degraded.view(retained).has('clutch_list_worktrees'), 'previous capabilities retain Agent lifetime');
-  assert.equal(degraded.view(retained).has('clutch_list_models'), false, 'failed probe cannot expand an existing capability set');
-  assert.equal(degraded.view(retained).has('clutch_report_result'), false, 'degradation cannot grant reporting');
-  degraded.dispose();
+  const before = probes;
+  await ctx.serial(retained.ctx, 'agent/created', { agent: retained, signal });
+  assert.equal(probes, before + 1);
+  const degraded = capture(retained);
+  assert.ok(degraded.tools.has('clutch_list_worktrees'), 'previous capabilities retain Agent lifetime');
+  assert.equal(degraded.tools.has('clutch_list_models'), false, 'failed probe cannot expand an existing capability set');
+  assert.equal(degraded.tools.has('clutch_report_result'), false, 'degradation cannot grant reporting');
   failure = 'listWorktrees';
-  await assert.rejects(ctx.tools.get('clutch_list_worktrees', retained).execute({}, { agent: retained, signal }), /WORKTREE_STORE_CORRUPT/);
+  await assert.rejects(degraded.tools.get('clutch_list_worktrees').execute({}, { agent: retained, signal }), /WORKTREE_STORE_CORRUPT/);
   for (failure of ['getSession', 'settings', 'listBindings', ...(scope === 'worktree' ? ['listWorktrees'] : []), 'authorize']) {
     const agent = await create();
     cancelled = new globalThis.AbortController();
-    await assert.rejects(resolve(agent, cancelled.signal), /cancelled during automatic probe/);
+    await assert.rejects(sessionBound(agent, cancelled.signal), /cancelled during automatic probe/);
     cancelled = undefined;
   }
   failure = 'listBindings';
   const retiring = await create();
   disposeDuringProbe = true;
-  await assert.rejects(resolve(retiring), (error) => /disposed/.test(error.cause?.message ?? error.message));
+  await assert.rejects(sessionBound(retiring, signal), (error) => /disposed/.test(error.cause?.message ?? error.message));
   disposeDuringProbe = false;
   disposed = false;
   failure = undefined;
-  cwdMismatch = true;
   const mismatched = await create();
-  await assert.rejects(resolve(mismatched), (error) => /cwd does not match/.test(error.cause?.message ?? error.message));
+  cwdMismatch = true;
+  await assert.rejects(sessionBound(mismatched, signal), (error) => /cwd does not match/.test(error.cause?.message ?? error.message));
   cwdMismatch = false;
-  confirmedDenial = providerError('SESSION_CWD_MISMATCH', 'Native directory identity rejected');
   const denied = await create();
-  await assert.rejects(resolve(denied), (error) => error.cause === confirmedDenial);
+  confirmedDenial = providerError('SESSION_CWD_MISMATCH', 'Native directory identity rejected');
+  await assert.rejects(sessionBound(denied, signal), (error) => error === confirmedDenial);
   await owner.dispose();
-  const revoked = await resolve(retained);
-  assert.deepEqual([...revoked.view(retained).keys()], ['ordinary_native_tool']);
-  revoked.dispose();
+  assert.deepEqual([...capture(retained).tools.keys()], ['ordinary_native_tool']);
 });

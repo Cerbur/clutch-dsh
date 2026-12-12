@@ -4,7 +4,7 @@ import { URL } from 'node:url';
 import { Context } from '@deepseek-ai/cordis';
 import * as cordis from '@deepseek-ai/cordis';
 import * as store from '@deepseek-ai/dsh-client-store';
-import * as slots from '@deepseek-ai/dsh-client-ui-slots';
+import { clientModule, slots } from './fixtures/client-modules.mjs';
 import * as React from 'react';
 import * as jsx from 'react/jsx-runtime';
 import ts from 'typescript';
@@ -33,23 +33,16 @@ const ALL_ACTIVITY = {
   count: () => 0,
 };
 
-async function handoff(specifier) {
-  const code = await readFile(new URL(import.meta.resolve(specifier)), 'utf8');
-  const entries = [];
-  new Function('window', code)({ __ModuleLoader__: { load: (entry) => entries.push(entry) } });
-  assert.equal(entries.length, 1);
-  const modules = {
+function handoff(specifier) {
+  return clientModule(specifier, {
     '@deepseek-ai/cordis': cordis,
     '@deepseek-ai/dsh-client-store': store,
-    '@deepseek-ai/dsh-client-ui-slots': slots,
+    '@deepseek-ai/dsh-client-ui-slots/client': slots,
+    '@deepseek-ai/dsh-api-gateway/client': {},
     react: React,
     'react/jsx-runtime': jsx,
     'react-dom': { createPortal: (node) => node },
     'react-dom/client': {},
-  };
-  return entries[0].factory((name) => {
-    assert.ok(name in modules, 'Unexpected native dependency: ' + name);
-    return modules[name];
   });
 }
 
@@ -160,7 +153,8 @@ export async function nativeStatusFixture(
   });
   const events = new Map();
   // Status-only fixture: access hooks are not rendered by these tests.
-  ctx.provide('remoteAccess', {});
+  ctx.provide('remoteAccess', { whenAccess() {} });
+  ctx.provide('remote.sessionStatus', {});
   ctx.provide('sessions', {
     list,
     binding: () => undefined,
@@ -179,8 +173,18 @@ export async function nativeStatusFixture(
   await ctx.plugin(runtime.SlotRegistry).await();
   const native = await handoff('@deepseek-ai/dsh-client-ui-session/client');
   await ctx.plugin(native).await();
+  await ctx.plugin(await handoff('@deepseek-ai/dsh-client-ui-session-status/client')).await();
+  const reading = ctx.uiSession.sessionStatus.reading;
+  reading.replace([]);
+  function notifyReading(sessionId, stopped) {
+    const previous = reading.state.getSnapshot().items[sessionId];
+    const completedTurn = (previous?.completedTurn ?? 0) + Number(stopped);
+    const visible = list.getSnapshot().byId[sessionId]?.retainedBy.mainView;
+    reading.accept({ sessionId, completedTurn, failed: false, manualUnread: false,
+      readTurn: stopped && !visible ? completedTurn - 1 : completedTurn });
+  }
   const root = ctx.slots.hostFace().root.getSnapshot();
-  assert.strictEqual(root.hooks.sessionStatus, ctx.uiSession.sessionStatus);
+  assert.strictEqual(root.hooks.sessionStatus.getSnapshot(), ctx.uiSession.sessionStatus.getSnapshot());
   const h = hookScheduler();
   const empty = store.createSnapshotStore({});
   const workspace = store.createSnapshotStore({ items: [] });
@@ -220,8 +224,14 @@ export async function nativeStatusFixture(
     h,
     render: (force = false) => h.render(() => useSurfaceSources({ props }), force),
     status: (id = 's') => ctx.uiSession.sessionStatus.getSnapshot().get(id),
-    running: (value, id = 's') => events.get('api-session/status')(id, value),
+    running(value, id = 's') {
+      const wasRunning = ctx.uiSession.sessionStatus.getSnapshot().get(id)?.running;
+      events.get('api-session/status')(id, value);
+      // rc.1 delivers a separate Host reading record alongside the running event.
+      if (wasRunning !== value) notifyReading(id, !value);
+    },
     open(id = 's') {
+      notifyReading(id, false);
       const current = list.getSnapshot();
       list.set({
         ...current,

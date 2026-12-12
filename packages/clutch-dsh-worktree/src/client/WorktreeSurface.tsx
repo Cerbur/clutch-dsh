@@ -362,14 +362,18 @@ export function WorktreeSurface(inputProps: WorktreeSurfaceProps) {
       }
       let address: string;
       try {
+        // The list can retain the original Workspace cwd after Forge moves
+        // the live Session into a nested or external checkout.
+        const live = inputProps.currentSessionDirectory?.();
+        const listed = source.sessions.byId[targetSessionId]?.cwd;
+        const cwd = live?.sessionId === targetSessionId ? live.cwd ?? listed : listed;
         address = buildSessionFileAddress(
           targetSessionId,
           filePath,
           dashboardRecord.absolutePath,
-          isMainWorktreeId(dashboardRecord.worktreeId) &&
-            source.sessions.byId[targetSessionId]?.cwd === dashboardWorkspace?.path
+          isMainWorktreeId(dashboardRecord.worktreeId) && cwd === dashboardWorkspace?.path
             ? dashboardRecord.absolutePath
-            : source.sessions.byId[targetSessionId]?.cwd ?? dashboardRecord.absolutePath,
+            : cwd ?? dashboardRecord.absolutePath,
           dashboardRecord.gitRootPath ?? dashboardRecord.absolutePath,
         );
       } catch (error) {
@@ -381,6 +385,7 @@ export function WorktreeSurface(inputProps: WorktreeSurfaceProps) {
       props.openRightSidebar?.();
     },
     [
+      inputProps.currentSessionDirectory,
       props.openResource,
       props.openRightSidebar,
       props.t,

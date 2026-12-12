@@ -5,7 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { Context } from '@deepseek-ai/cordis';
-import { Session, SessionId, SESSION_FORMAT_VERSION, appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session';
+import { SessionId, SESSION_FORMAT_VERSION, checkSessionLog } from '@deepseek-ai/dsh-session';
+import { Session, appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store';
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data';
 import { initializeForgeSession } from '../lib/host/forge-session.js';
 import { createRequire } from 'node:module';
 import process from 'node:process';
@@ -27,11 +29,16 @@ import { WorkspaceShardedSidecarRepository } from '../lib/provider/sidecar/repos
 import { WorktreeProviderError } from '../lib/provider/types.js';
 const { AbortController } = globalThis;
 
+function createSession(id, events, header) {
+  const data = new ArraySessionData(checkSessionLog(id, header, events, undefined, 'snapshot'));
+  return Session.fromData(data, { mode: events.length ? 'restore' : 'create' });
+}
+
 async function forgeFixture(t, nested = false) {
   const f = await fixture(t, nested);
   const ctx = new Context();
   t.after(() => ctx.fiber.dispose());
-  const session = Session.create(SessionId('forge-new'), [], {
+  const session = createSession(SessionId('forge-new'), [], {
     id: SessionId('forge-new'), version: SESSION_FORMAT_VERSION, createdAt: 0,
     isSeeded: false, cwd: f.workspace,
   });
@@ -290,7 +297,7 @@ test('archiving during Forge persistence rejects new dispatch, not existing Sess
 test('native Forge facts survive Session replay without the creating port', async (t) => {
   const f = await forgeFixture(t);
   await f.initialize();
-  const restored = Session.create(f.session.id, f.session.snapshotEvents(), f.session.header);
+  const restored = createSession(f.session.id, f.session.snapshotEvents(), f.session.header);
   assert.deepEqual(restored.snapshotEvents().map(pluginRecordOf).filter(Boolean), f.records());
   assert.equal(restored.header.cwd, f.workspace);
 });
@@ -384,7 +391,7 @@ test('mounted Cordis Host creates and binds a Workspace-owned Session with nativ
   t.after(() => ctx.fiber.dispose());
   for (const name of ['workspaceRegistry', 'sessions', 'sessionPersistence']) ctx.provide(name, f.native[name]);
   const agent = {
-    session: Session.create(SessionId('child'), [], { id: SessionId('child'), version: SESSION_FORMAT_VERSION, createdAt: 0, isSeeded: false, cwd: f.workspace }),
+    session: createSession(SessionId('child'), [], { id: SessionId('child'), version: SESSION_FORMAT_VERSION, createdAt: 0, isSeeded: false, cwd: f.workspace }),
     runMaintenance: (work) => work(new AbortController().signal),
   };
   f.native.sessions.flush = async () => true;
@@ -889,26 +896,28 @@ test('contained pools reject replaced ancestors and never overwrite an existing 
   await assert.rejects(assertGeneratedPath(f.home, f.workspace, path.join(alias, 'wt')), { code: 'WORKTREE_IDENTITY_CHANGED' });
 });
 
-test('deployed native directory service preserves original sandbox and commits directory before input', async (t) => {
+test('deployed native directory service preserves sandbox mode and scopes the native root to the committed directory before input', async (t) => {
   const source = process.env.DSH_NATIVE_SOURCE;
   if (!source) return t.skip('Set DSH_NATIVE_SOURCE to verify the deployed native directory service.');
   const installed = createRequire(path.join(source, 'packages/experimental/worktree/package.json'));
   const load = (name) => import(pathToFileURL(installed.resolve(name)).href);
   const [{ Context: NativeContext }, { default: Projections }, { default: Prompt },
     { default: LocalFs }, { default: WorkingDirectory }, { default: SandboxPolicy },
-    { Session, SessionId, SESSION_FORMAT_VERSION }] = await Promise.all([
+    { SessionId, SESSION_FORMAT_VERSION, checkSessionLog }, { Session }, { ArraySessionData }] = await Promise.all([
     load('@deepseek-ai/cordis'), load('@deepseek-ai/dsh-session-projection'), load('@deepseek-ai/dsh-system-prompt'),
     load('@deepseek-ai/dsh-fs-local'), load('@deepseek-ai/dsh-working-directory'), load('@deepseek-ai/dsh-sandbox-policy'),
-    load('@deepseek-ai/dsh-session'),
+    load('@deepseek-ai/dsh-session'), load('@deepseek-ai/dsh-session-store'),
+    import(pathToFileURL(createRequire(installed.resolve('@deepseek-ai/dsh-session-store')).resolve('@deepseek-ai/dsh-session-data')).href),
   ]);
   const f = await fixture(t);
   const ctx = new NativeContext(); t.after(() => ctx.fiber.dispose());
+  await ctx.plugin((await load('@deepseek-ai/dsh-session-data-persisted')).default);
   await ctx.plugin(Projections); await ctx.plugin(Prompt);
   await ctx.plugin(LocalFs, { cwd: f.workspace });
   await ctx.plugin(SandboxPolicy, { mode: 'workspace-write', workspaceRoot: f.workspace });
   await ctx.plugin(WorkingDirectory);
   const id = SessionId('native');
-  const session = Session.create(id, [], { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd: f.workspace });
+  const session = Session.fromData(new ArraySessionData(checkSessionLog(id, { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd: f.workspace }, [], undefined, 'snapshot')), { mode: 'create' });
   const notices = [];
   const agent = { session, ctx, inject: (message) => notices.push(message) };
   ctx.provide('agents', { get: (sessionId) => sessionId === id ? agent : undefined });
@@ -919,9 +928,12 @@ test('deployed native directory service preserves original sandbox and commits d
   await port.enterWorkingDirectory(id, f.record.absolutePath, new AbortController().signal);
   assert.equal(ctx.workingDirectory.get(session), f.record.absolutePath);
   assert.equal(session.header.cwd, f.workspace);
-  assert.deepEqual(ctx.sandboxPolicy.resolve({ session }), before);
+  assert.equal(before.workspaceRoot, f.workspace);
+  assert.equal(before.mode, 'workspace-write');
+  assert.deepEqual(ctx.sandboxPolicy.resolve({ session }), { ...before, workspaceRoot: f.record.absolutePath });
   assert.equal(notices.length, 1);
-  assert.ok(session.snapshotEvents().some((event) => event.type === 'working-directory/change'));
+  assert.deepEqual(session.snapshotEvents().filter((event) => event.type === 'workspace-root/change')
+    .map((event) => event.data.cwd), [f.record.absolutePath]);
   assert.equal(session.snapshotEvents().some((event) => event.type === 'sandbox/mode' || event.type === 'approval/policy'), false);
   const aborted = new AbortController(); aborted.abort();
   await assert.rejects(port.enterWorkingDirectory(id, f.workspace, aborted.signal));

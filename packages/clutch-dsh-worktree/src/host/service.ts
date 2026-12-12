@@ -1,4 +1,4 @@
-import type { Context } from '@deepseek-ai/cordis';
+import { Service, type Context } from '@deepseek-ai/cordis';
 import {
   registerWorktreeInstructions,
   type WorktreeInstructionHost,
@@ -86,6 +86,12 @@ export class WorktreeRemoteService extends TypertRemoteService {
   private readonly toolChanges = new WorktreeToolChanges();
   private readonly gitWatches = new GitChangeWatches();
   private readonly checkoutWatcher: WorkspaceCheckoutWatcher;
+  private readonly initialTools: Promise<void>;
+
+  async [Service.init](): Promise<void> {
+    await this.initialTools;
+  }
+
   private readonly toolSettings: WorktreeToolSettings;
   private toolRuntime: WorktreeToolRuntime = { runtime: 'waiting' };
   private baselineSync?: ReturnType<typeof createBaselineSync>;
@@ -170,7 +176,7 @@ export class WorktreeRemoteService extends TypertRemoteService {
         if (this.baselineSync === sync) this.baselineSync = undefined;
       }, 'clutch-dsh-worktree: baseline task cleanup');
     });
-    mountAgentTools(ctx, forge, {
+    this.initialTools = mountAgentTools(ctx, forge, {
       nullableToolProviders: config.nullableToolProviders,
       manager, samePhysicalPath, dsh, settings: this.toolSettings,
       changed: (workspaceId, worktreeId) => this.toolChanges.changed(workspaceId, worktreeId),

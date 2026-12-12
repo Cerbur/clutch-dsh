@@ -12,9 +12,9 @@ import { IconBranchOutline16, IconLoadingOutline16, IconRefreshOutline16 } from 
 import { useWorktreeGitOverview, WorktreeGitOverviewValue } from './git/WorktreeGitOverview.js';
 import { selectPopoverTarget, type PopoverTarget } from './popover-target.js';
 import {
-  isRightbarFullscreen,
+  isPopoverCovered,
   observePopoverPlacement,
-  observeRightbarFullscreen,
+  observePopoverCoverage,
 } from './popover-placement.js';
 import { WorktreeBaselineEditor, useWorktreeBaselineSync } from './WorktreeDashboard.js';
 import styles from './worktree-popover.css';
@@ -63,8 +63,8 @@ export function WorktreePopover(props: WorktreePopoverProps) {
   const close = () => saveOpen(false);
   useLayoutEffect(() => {
     if (!trigger.current) return;
-    return observeRightbarFullscreen(trigger.current, (fullscreen) => {
-      setUncoveredSession(fullscreen ? undefined : sessionId);
+    return observePopoverCoverage(trigger.current, (covered) => {
+      setUncoveredSession(covered ? undefined : sessionId);
     });
   }, [sessionId]);
   useLayoutEffect(() => {
@@ -89,7 +89,7 @@ export function WorktreePopover(props: WorktreePopoverProps) {
     const document = trigger.current!.ownerDocument;
     const key = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented ||
-        !trigger.current || isRightbarFullscreen(trigger.current) ||
+        !trigger.current || isPopoverCovered(trigger.current) ||
         document.querySelector('[role="dialog"]:not([data-worktree-popover])')) return;
       event.preventDefault(); close(); trigger.current?.focus({ preventScroll: true });
     };
@@ -177,7 +177,7 @@ function PopoverContent(props: WorktreePopoverProps & {
       // The monitor already invalidated this event and started the shared Context read.
       if (change.workspaceId === workspaceId) requestRefresh(false);
     });
-    // This content unmounts when closed, covered by Dashboard, or hidden by rightbar fullscreen.
+    // This content unmounts when closed, covered by Dashboard, or covered by the navigation drawer or fullscreen dock.
     // Skip ticks until both Workspace and Git reads settle; never queue overlapping polling reads.
     const timer = workspaceId === undefined ? undefined : window.setInterval(() => {
       if (alive.current && !refreshBusy.current) void refresh(true);

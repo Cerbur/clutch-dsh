@@ -1,4 +1,4 @@
-// Real Chromium geometry using the installed rc.2 CSS and native wheel handoff.
+// Real Chromium geometry using the installed rc.1 CSS and native wheel handoff.
 // DSH_NATIVE_SOURCE=/path/to/dsh PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs node test/manual/sidebar-scroll-layout.mjs
 import assert from 'node:assert/strict';
 import process from 'node:process';
@@ -8,7 +8,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL, URL } from 'node:url';
 import ts from 'typescript';
 
-assert.ok(process.env.DSH_NATIVE_SOURCE, 'Set DSH_NATIVE_SOURCE to the rc.2 source checkout');
+assert.ok(process.env.DSH_NATIVE_SOURCE, 'Set DSH_NATIVE_SOURCE to the rc.1 source checkout');
 assert.ok(process.env.PLAYWRIGHT_MODULE, 'Set PLAYWRIGHT_MODULE to an installed playwright/index.mjs');
 const { chromium } = await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE));
 const packageRoot = new URL('../../', import.meta.url);
@@ -22,7 +22,7 @@ const handoff = ts.transpileModule(await readFile(new URL('src/client/scroll-han
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 const prefix = (source, name) => source.replace(/\.([a-zA-Z_][\w-]*)/g, `.${name}_$1`);
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_EXECUTABLE });
 try {
   const page = await browser.newPage({ viewport: { width: 960, height: 600 } });
   const scenarios = [200, 280, 400].flatMap(width =>
@@ -130,6 +130,10 @@ try {
     }
     // DSH's quietBars changes only the native thumb skin, never list geometry.
     await page.locator('.shell_root').evaluateAll(roots => roots.forEach(el => el.classList.add('shell_quietBars')));
+    // rc.1 delays the native quietBars fade by 500 ms, then transitions for 200 ms.
+    await page.waitForFunction(() => globalThis.getComputedStyle(
+      globalThis.document.querySelector('#plugin .content'), '::-webkit-scrollbar-thumb',
+    ).backgroundColor === 'rgba(0, 0, 0, 0)', undefined, { timeout: 3000 });
     const quiet = await page.locator('#plugin .content').evaluate(el => ({
       thumb: globalThis.getComputedStyle(el, '::-webkit-scrollbar-thumb').backgroundColor,
       gutter: el.offsetWidth - el.clientWidth,

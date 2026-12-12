@@ -1,4 +1,5 @@
 /** Promote this plugin's native command row out of the blank-session Hero. */
+import { clientSessions } from './session/session-navigation.js';
 import type { Context } from '@deepseek-ai/cordis';
 import type { SessionId } from '@deepseek-ai/dsh-session/types';
 import type {
@@ -44,6 +45,7 @@ export const worktreeCommandActivityView: ConversationViewDefinition<Conversatio
 /** Activate only already retained bindings, including later generations and replay. */
 export function installWorktreeCommandActivity(ctx: Context): void {
   ctx.effect(() => {
+    const sessions = clientSessions(ctx);
     const node = ctx.uiConversation.events.register(worktreeCommandActivityNode);
     const view = ctx.uiConversation.views.register(worktreeCommandActivityView);
     const tracked = new WeakSet<object>();
@@ -51,8 +53,8 @@ export function installWorktreeCommandActivity(ctx: Context): void {
     let queued = false;
     const sync = () => {
       if (disposed) return;
-      for (const id of ctx.sessions.list.getSnapshot().ids ?? []) {
-        const binding = ctx.sessions.binding(id as SessionId);
+      for (const id of sessions.list.getSnapshot().ids ?? []) {
+        const binding = sessions.binding(id as SessionId);
         if (binding === undefined || tracked.has(binding)) continue;
         ctx.uiConversation.binding(binding).activate(WORKTREE_COMMAND_ACTIVITY);
         tracked.add(binding);
@@ -66,7 +68,7 @@ export function installWorktreeCommandActivity(ctx: Context): void {
         sync();
       });
     };
-    const unsubscribe = ctx.sessions.list.subscribe(schedule);
+    const unsubscribe = sessions.list.subscribe(schedule);
     // Let Controller retention finish before borrowing a newly published binding.
     schedule();
     return () => {

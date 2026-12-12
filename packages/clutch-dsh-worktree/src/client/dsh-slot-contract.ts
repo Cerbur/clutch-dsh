@@ -5,7 +5,8 @@ import type { DirectoryFlowOwnerProps } from '@deepseek-ai/dsh-client-ui-workspa
 import type { SessionId } from '@deepseek-ai/dsh-session/types';
 import type { SnapshotSelectorHook, SlotCore } from '@deepseek-ai/dsh-client-ui-slots';
 import type { SidebarSectionOwnerProps, SidebarSectionHookContext, SidebarSectionInjected } from '@deepseek-ai/dsh-client-ui-sidebar/client';
-import type { UseSessions, UseSessionStatus } from '@deepseek-ai/dsh-client-ui-session/client';
+import type { UseSessions } from '@deepseek-ai/dsh-client-ui-session/client';
+import type { UseSessionStatus } from '@deepseek-ai/dsh-client-ui-session-status/client';
 
 /**
  * The published UI packages can resolve their type-only SlotMap imports

@@ -5,7 +5,7 @@ The requested DeepSeek Harness checkout is at
 `4878cdabd87d4041bdaff61d04c966883b9fd07a`; its package graph is
 `0.2.0-rc.1`. The plugin version stays unchanged for release aggregation.
 
-2026-11-13 compatibility floor: DSH `>=0.2.2-rc.2`, with development dependencies
+2026-12-12 compatibility floor: DSH `>=0.3.0-rc.1`, with development dependencies
 pinned to that graph. The earlier version above records the original research;
 it is retained only in explicit legacy test fixtures.
 
@@ -35,8 +35,7 @@ Relevant source files under the requested DSH checkout:
 
 The implementation uses an optional `commands/tools/sessionController` composition,
 scoped tool and system-prompt registration, the existing Manage implementation, and a cancellable notification
-endpoint on the existing `/api` Connection. Structural Host ports prevent Host SessionStore
-declaration merging into the Client Session Context graph. Tests exercise real DSH registries.
+endpoint on the existing `/api` Connection. Browser code uses the Client Controller ISessions type to distinguish its Cordis service from the Host SessionStore. Tests exercise real DSH registries.
 
 ## Delegation behavior (2026-10-09 amendment)
 
@@ -232,15 +231,14 @@ and follow-up invalidates the process-local report target; it is not evidence th
 completion disposed the tool. Live verification must record the same Host process
 throughout, inspect actual parameter payloads and confirm pushed reports at the parent.
 
-## Current DSH compatibility (2026-11-06)
+## Current DSH compatibility (0.3.0-rc.1)
 
-Verified source baseline: `66491b05e3` (DSH `0.2.2-rc.1`), located through `dwm home`.
-The current loop resolves `tools.resolve` before `systemPrompt.assemble`, and the presentation
-waterfall no longer owns tool declarations. Agent creation installs scoped conditional
-registrations; loading the plugin also prepares existing Agents. Each activation shares one
-preference read, checks native ownership/cwd, and selects capabilities without registering
-inside a condition. First native declarations and PTC SDK therefore agree with executable
-admission. Disabled automatic preferences skip managed Worktree Git reads. Existing enabled
+At `bb6cdc3826`, the loop captures a ToolStep before prompt assembly. Each Agent's
+scope includes its own AgentToolRegistry from `@deepseek-ai/dsh-tools/pipeline`.
+The plugin prepares existing Agents at load and new Agents on `agent/created`.
+It publishes authorized names with `set` before the first capture. Native roots
+declare the tools directly. PTC roots expose run_code and pin the SDK bindings.
+Disabled automatic preferences skip managed Worktree Git reads. Existing enabled
 capabilities retain their Agent lifetime; unloading revokes even previously admitted handles.
 
 Automatic discovery failures reading bindings, settings, Worktree availability or native
@@ -290,17 +288,11 @@ They never share relationship shards or native Session metadata. Updates use a H
 serialized queue, expected-value conflict detection, writable-handle fsync, atomic rename and
 best-effort directory sync. Invalid files remain untouched; a missing file is an off selection.
 
-The Agent-scoped catalog incrementally registers missing capabilities and rolls back a failed
-addition without losing previous registrations. A prompt-assembly middleware selects Local/Main preferences
-when there is no binding, or the active Worktree's preferences when bound. Detached or ambiguous
-bindings never fall back to Local. It verifies native ownership, physical cwd and Worktree availability before injection; this handles binding
-after Agent creation and restoration after restart. Native assembly collects providers before
-its waterfall, so a changed registration triggers one fresh assembly with an invocation-local
-recursion marker before any model request. This includes schemas, the PTC SDK and delegation
-guidance from request 1, instead of adding them at pre-step for request 2. Concurrent assemblies
-refresh independently and ordinary downstream transformers run once on the fresh result.
-Existing registrations persist to Agent
-disposal. Preferences do not trigger Workspace list refreshes.
+Unbound Sessions use Local preferences. Initial binding discards this provisional
+selection and invalidates pending reads, then checks the bound Worktree's availability,
+ownership and physical cwd before publishing its selection. Detached or ambiguous
+bindings never fall back to Local. Additional selections apply to matching live Agents.
+Existing grants persist until Agent disposal. Preferences do not refresh Workspace lists.
 
 Delegated Agents receive only `clutch_report_result` and reporting guidance by default.
 Explicit Worktree preferences can add selected delegation capabilities before prompt admission;

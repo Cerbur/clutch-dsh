@@ -1,6 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import { samePhysicalPath } from '../provider/path-identity.js';
 import type { RelayAgent } from '../tool/agent-relay.js';
+import { sessionBound } from './session-tools.js';
 import { initializeForgeSession, type ForgeAgent } from './forge-session.js';
 import type { ToolModel, ToolSessionEvent, WorktreeToolSessionPort } from '../tool/native-session.js';
 
@@ -84,6 +85,7 @@ export function createNativeWorktreeSessionDirectoryPort(ctx: Context, forge?: F
           await forge?.assertReady(control);
           control.throwIfAborted();
           await bind();
+          await sessionBound(result.agent, control);
         }, () => { entryStarted = true; });
       } catch (error) {
         if (entryStarted) throw error;

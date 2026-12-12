@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { SlotCore } from '@deepseek-ai/dsh-client-ui-slots';
+import { slots as nativeSlots } from './fixtures/client-modules.mjs';
 import { defineStore } from '@deepseek-ai/dsh-client-store';
 import { openWorktreeErrorSettings } from '../lib/client/settings/settings-navigation.js';
 
 test('opens the native Settings shared viewing store through the public slot ledger', () => {
-  const slots = new SlotCore();
+  const slots = new nativeSlots.SlotCore();
   const dispose = slots.register({
     name: 'root', children: { 'sidebar.settings': { kind: 'single', scope: 'root' } },
   }, () => null);

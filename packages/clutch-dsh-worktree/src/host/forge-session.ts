@@ -26,6 +26,20 @@ export interface ForgeAgent {
 
 const RECORD = 'plugin:client-ui-forge/worktree';
 
+interface PluginRecordHelpers {
+  appendPluginRecord(session: ForgeSession, type: string, data: unknown): unknown;
+  pluginRecordOf(event: SessionEvent): { type: string } | undefined;
+}
+
+/** Load the host's Store lazily, before maintenance or any directory changes. */
+async function loadPluginRecordHelpers(): Promise<PluginRecordHelpers> {
+  const packageName = '@deepseek-ai/dsh-session-store';
+  const { appendPluginRecord, pluginRecordOf }: Partial<PluginRecordHelpers> = await import(packageName);
+  if (typeof appendPluginRecord !== 'function' || typeof pluginRecordOf !== 'function')
+    throw new Error(`Native Forge Worktree Sessions require appendPluginRecord and pluginRecordOf from ${packageName}`);
+  return { appendPluginRecord, pluginRecordOf };
+}
+
 /** New Sessions only. DSH owns these records after this producer unloads. */
 export async function initializeForgeSession(
   ctx: Context, agent: ForgeAgent, record: WorktreeRecord, signal: AbortSignal,
@@ -34,11 +48,7 @@ export async function initializeForgeSession(
 ): Promise<void> {
   // Resolve the host runtime without merging its Cordis SessionStore into the
   // browser's Context in this package's shared compilation.
-  const packageName: string = '@deepseek-ai/dsh-session';
-  const { appendPluginRecord, pluginRecordOf } = await import(packageName) as {
-    appendPluginRecord(session: ForgeSession, type: string, data: unknown): unknown;
-    pluginRecordOf(event: SessionEvent): { type: string } | undefined;
-  };
+  const { appendPluginRecord, pluginRecordOf } = await loadPluginRecordHelpers();
   const directories = ctx.get('workingDirectory') as {
     get(session: ForgeSession): string;
     set(agent: ForgeAgent, cwd: string, signal: AbortSignal): Promise<string>;

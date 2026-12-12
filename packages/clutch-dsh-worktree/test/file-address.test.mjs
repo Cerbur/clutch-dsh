@@ -23,14 +23,14 @@ test('normalizes leading dot-slash and backslashes', () => {
   );
 });
 
-test('keeps files inside a nested Session cwd relative to that directory', () => {
+test('pins files inside a nested Session cwd to the validated absolute target', () => {
   assert.equal(
     buildSessionFileAddress('sess-1', 'src/index.ts', '/tmp/checkout/packages/nested', '/tmp/checkout/packages/nested', '/tmp/checkout'),
-    'dsh-resource://file/session/sess-1/src/index.ts',
+    'dsh-resource://file/session/sess-1//tmp/checkout/packages/nested/src/index.ts',
   );
   assert.equal(
     buildSessionFileAddress('sess-1', 'src/index.ts', 'C:\\worktrees\\topic\\packages\\nested', 'C:\\worktrees\\topic\\packages\\nested', 'C:\\worktrees\\topic'),
-    'dsh-resource://file/session/sess-1/src/index.ts',
+    'dsh-resource://file/session/sess-1/C:/worktrees/topic/packages/nested/src/index.ts',
   );
 });
 
@@ -48,37 +48,37 @@ test('rejects checkout files outside Session cwd including sibling prefix collis
 test('uses the original cwd for an already-bound Git-root Session', () => {
   assert.equal(
     buildSessionFileAddress('sess-1', 'src/index.ts', '/tmp/checkout/packages/nested', '/tmp/checkout', '/tmp/checkout'),
-    'dsh-resource://file/session/sess-1/packages/nested/src/index.ts',
+    'dsh-resource://file/session/sess-1//tmp/checkout/packages/nested/src/index.ts',
   );
 });
 
 test('uses the Workspace directory when Session cwd is unknown', () => {
   assert.equal(
     buildSessionFileAddress('sess-1', 'src/index.ts', '/tmp/checkout/packages/nested'),
-    'dsh-resource://file/session/sess-1/src/index.ts',
+    'dsh-resource://file/session/sess-1//tmp/checkout/packages/nested/src/index.ts',
   );
 });
 
 test('supports filesystem-root checkouts and Sessions', () => {
   for (const root of ['/', 'C:/', 'C:\\']) {
     assert.equal(buildSessionFileAddress('s', 'src/index.ts', root, root),
-      'dsh-resource://file/session/s/src/index.ts');
+      `dsh-resource://file/session/s/${root === '/' ? '/' : 'C:/'}src/index.ts`);
   }
 });
 
 test('supports Windows case, extended drive and UNC spellings', () => {
-  for (const [root, cwd] of [
-    [String.raw`C:\Repo`, String.raw`\\?\c:\repo\packages\nested`],
-    [String.raw`\\server\share\repo`, String.raw`\\?\UNC\SERVER\SHARE\repo\packages\nested`],
+  for (const [root, cwd, absolute] of [
+    [String.raw`C:\Repo`, String.raw`\\?\c:\repo\packages\nested`, 'c:/repo/packages/nested'],
+    [String.raw`\\server\share\repo`, String.raw`\\?\UNC\SERVER\SHARE\repo\packages\nested`, '//SERVER/SHARE/repo/packages/nested'],
   ]) {
     assert.equal(buildSessionFileAddress('s', 'hello #1.ts', cwd, cwd, root),
-      'dsh-resource://file/session/s/hello%20%231.ts');
+      `dsh-resource://file/session/s/${absolute}/hello%20%231.ts`);
   }
 });
 
 test('outside Workspace paths remain readable only through a checkout-root Session', () => {
   assert.equal(buildSessionFileAddress('s', '../../README.md', '/repo/packages/app', '/repo', '/repo'),
-    'dsh-resource://file/session/s/README.md');
+    'dsh-resource://file/session/s//repo/README.md');
   assert.throws(() => buildSessionFileAddress('s', '../../../secret', '/repo/packages/app', '/repo', '/repo'),
     { code: 'GIT_FILE_OUTSIDE_SESSION' });
   assert.throws(() => buildSessionFileAddress('s', '../secret'), { code: 'GIT_FILE_OUTSIDE_SESSION' });

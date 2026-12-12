@@ -7,10 +7,10 @@ import type { Options } from '../tool/types.js';
 import type { ForgeSessionGate } from './native-session.js';
 
 /** The dependency scope can stop while ESM evaluation is still pending. */
-export function mountAgentTools(ctx: Context, forge: ForgeSessionGate, options: Omit<Options, 'sessions'>,
+export async function mountAgentTools(ctx: Context, forge: ForgeSessionGate, options: Omit<Options, 'sessions'>,
   publish: (status: WorktreeToolRuntime) => void,
-): void {
-  ctx.inject(['commands', 'tools', 'sessionController', 'sessionQuery', 'agents', 'llm', 'systemPrompt'], (owner) => {
+): Promise<void> {
+  await ctx.inject(['commands', 'tools', 'sessionController', 'sessionQuery', 'agents', 'llm', 'systemPrompt'], async (owner) => {
     let active = true;
     owner.effect(() => () => {
       active = false;
@@ -31,6 +31,7 @@ export function mountAgentTools(ctx: Context, forge: ForgeSessionGate, options: 
         void registration.dispose();
       };
       let stage = 'import';
+      let synchronous = false;
       const start = async () => {
         // The supported Node host can load synchronous ESM during activation. Install
         // declarations before DSH snapshots the first turn, even on a cold import.
@@ -39,6 +40,7 @@ export function mountAgentTools(ctx: Context, forge: ForgeSessionGate, options: 
         if (features.require_module && url.startsWith('file:')) {
           try {
             tools = createRequire(import.meta.url)(fileURLToPath(url)) as typeof tools;
+            synchronous = true;
           } catch (error) {
             if ((error as NodeJS.ErrnoException)?.code !== 'ERR_REQUIRE_ASYNC_MODULE') throw error;
             tools = await import(url);
@@ -54,7 +56,10 @@ export function mountAgentTools(ctx: Context, forge: ForgeSessionGate, options: 
         });
         if (!isDisposed()) publish({ runtime: 'ready' });
       };
-      void start().catch((error: unknown) => fail(stage, error));
+      const ready = start().catch((error: unknown) => fail(stage, error));
+      // A suspended module must never hold Host startup or disposal open.
+      if (synchronous) return ready;
     });
+    await registration;
   });
 }

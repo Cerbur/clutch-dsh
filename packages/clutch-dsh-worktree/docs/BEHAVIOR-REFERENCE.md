@@ -39,7 +39,7 @@ the next new-Session action creates a fresh Session once that Session is no long
 This includes manual binding recovery. New Sessions in historical subdirectory Worktrees receive
 the same shared instructions; moving outside the bound directory still disables those instructions.
 
-New Worktrees live in `<repository-root>/.agents/worktrees/clutch/wt_<id>/`, inside DSH's default Worktree pool. If setup stops before directory entry, the blank Session stays in the original Workspace. Resolve the reported issue and click **+** again. New Sessions remain members of the original Workspace; DSH records their execution directory and official Forge Worktree facts before task input is admitted. They keep normal native permissions, including explicit user restrictions. A subdirectory Workspace may therefore need native approval to access the checkout outside its directory. The Clutch subdirectory has its own ignore file. When Clutch creates the shared parent pool, it writes Forge’s default ignore rule there so sibling checkouts stay out of the source repository’s Git status. Existing parent pools retain their rules.
+New Worktrees live in `<repository-root>/.agents/worktrees/clutch/wt_<id>/`, inside DSH's default Worktree pool. If setup stops before directory entry, the blank Session stays in the original Workspace. Resolve the reported issue and click **+** again. If the native Session Store does not provide the required record functions, initialization reports the missing capability before entering the checkout, writing records, or binding. Package loading failures keep their original cause. New Sessions remain members of the original Workspace; DSH records their execution directory and official Forge Worktree facts before task input is admitted. They keep normal native permissions, including explicit user restrictions. In Workspace Write mode, DSH moves the sandbox root with the working directory. The Session header keeps its original directory. The Clutch subdirectory has its own ignore file. When Clutch creates the shared parent pool, it writes Forge’s default ignore rule there so sibling checkouts stay out of the source repository’s Git status. Existing parent pools retain their rules.
 
 On first load in each DSH profile, Worktree automatically enables the installed official Forge bundle as an independent plugin. Uninstalling Worktree leaves Forge enabled. Newly created Worktree Sessions retain native Worktree records after **Remove from management** or uninstalling this plugin; the label is visible while the current directory remains inside that checkout. Official Forge provides restoration of a missing checkout in its configured pool and **Continue in Project**. Continue in Project targets the source Git root and removes the active Worktree label. Official Forge must remain enabled; it interprets these records independently of this plugin and its index.
 
@@ -241,8 +241,7 @@ not fall back to the Git root or create the missing directory.
 Already-bound Sessions with a legacy Git-root cwd remain usable after a subdirectory upgrade,
 including automatic tool injection, Session discovery, follow-ups, result reports and default
 Worktree creation from their own checkout's HEAD. Their original cwd and history remain unchanged;
-new Session bindings still require the Workspace directory inside the checkout. Git file previews use
-relative addresses inside the target Session cwd. Files outside that cwd show a prompt to use an IDE
+new Session bindings still require the Workspace directory inside the checkout. Git file previews keep pointing to the file selected inside the target Session’s working directory, even after that directory changes. Files outside that cwd show a prompt to use an IDE
 or a Session at the repository root; already-bound Git-root Sessions keep their original preview scope.
 
 ### Enable Agent Worktree tools
@@ -264,8 +263,9 @@ capabilities under **Automatically inject Worktree tools**. Local/Main settings 
 Sessions in that Workspace root; Worktree settings apply only to Sessions bound to that Worktree.
 Each configuration is stored separately. Selected tools are assembled before the first model request,
 including after an Agent restart; ordinary prompt presets also include delegation guidance and,
-in PTC mode, their SDK. Current DSH resolves automatic selection before each step's tool
-admission, including the first request of an already-open Session. Disabled automatic selections
+in PTC mode, their SDK. DSH prepares the selection when the Agent starts or the plugin loads.
+A new binding replaces the provisional Local selection before the first request.
+Saving additional tools updates Agents in the affected scope. Disabled automatic selections
 do not trigger Git availability probes.
 These selections are independent of General:
 if General selects capabilities 1, 2, 3 and automatic injection selects 2, 3, 4, running
@@ -534,6 +534,8 @@ There is no close button; conversation clicks keep it visible.
 The panel is up to 256px wide, uses a frosted glass background with a light shadow and slides in from the right and out toward the right; reduced-motion
 preferences disable these animations. Reads and listeners stop immediately when closing,
 while the exit animation retains only the existing visual content.
+Opening the navigation drawer on a narrow screen hides the Summary until the drawer closes.
+The panel then follows the current Session preference without taking focus from navigation.
 Opening Dashboard or starting the right sidebar's fullscreen slide hides the Summary immediately.
 Escape in the right sidebar leaves focus and the Session's closed marker alone, including during the slide.
 If the Session mounts while covered, the Summary starts no Workspace reads, Git watches or polling.
@@ -899,10 +901,10 @@ made native-owned by this integration.
 
 | Component       | Requirement                                                                                                                                                                         |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| DSH Client      | `>=0.2.2-rc.2`, including the Session and Workspace Controllers and Client Store                                                                                                    |
-| DSH Host        | `>=0.2.2-rc.2`, including the Typert Gateway `/api` connection and subprocess capability                                                                                            |
+| DSH Client      | `>=0.3.0-rc.1`, including the Session and Workspace Controllers and Client Store                                                                                                    |
+| DSH Host        | `>=0.3.0-rc.1`, including the Typert Gateway `/api` connection and subprocess capability                                                                                            |
 | Git             | `>=2.20.0`, installed and available on `PATH`                                                                                                                                       |
-| Node.js         | `>=24.9.0`, matching the minimum supported DSH version |
+| Node.js         | `^24.22.3 \|\| >=26.13.1`, matching the minimum supported DSH version |
 | Host filesystem | Normal Windows and macOS local paths are supported for sidecar and Git Worktree data; network, special, or alias-heavy filesystems may not support durable sync or identity checks. |
 
 ## Behavior and limitations
