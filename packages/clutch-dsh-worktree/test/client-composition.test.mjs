@@ -37,7 +37,7 @@ async function loadRuntimeClientExports() {
     import('@deepseek-ai/cordis'),
     import('react'),
     import('react/jsx-runtime'),
-    import('@deepseek-ai/dsh-client-ui-slots'),
+    import('./fixtures/client-modules.mjs').then(m => m.slots),
   ]);
   return handoffs[0].factory((specifier) => {
     if (specifier === '@deepseek-ai/cordis') return cordis;
@@ -45,7 +45,7 @@ async function loadRuntimeClientExports() {
     if (specifier === 'react-dom') return { createPortal: (node) => node };
     if (specifier === 'react-dom/client') return {};
     if (specifier === 'react/jsx-runtime') return jsxRuntime;
-    if (specifier === '@deepseek-ai/dsh-client-ui-slots') return slots;
+    if (specifier === '@deepseek-ai/dsh-client-ui-slots/client') return slots;
     throw new Error(`unexpected DSH renderer module request: ${specifier}`);
   });
 }
@@ -69,7 +69,9 @@ test('injects native Session actions into the Worktree surface', async () => {
   assert.match(source, /forkSession/);
   assert.match(source, /archiveSession/);
   assert.match(source, /renameWorktreeSession/);
-  assert.match(source, /ctx\.sessions\s*\.fork/);
+  assert.match(source, /const sessions = clientSessions\(ctx\)/);
+  assert.match(source, /void sessions\.fork\(/);
+  assert.match(source, /nativeFork\.call\(sessions, input\)/);
   assert.match(source, /ctx\.workspaces\.archiveSession/);
   assert.match(source, /renameWorkspace/);
   assert.match(source, /deleteWorkspace/);
@@ -1186,9 +1188,9 @@ test('declares the native Conversation package without depending on a Hero conte
   );
   assert.equal(
     manifest.peerDependencies['@deepseek-ai/dsh-client-ui-conversation'],
-    '>=0.2.2-rc.2',
+    '>=0.3.0-rc.1',
   );
-  assert.equal(manifest.devDependencies['@deepseek-ai/dsh-client-ui-conversation'], '>=0.2.2-rc.2');
+  assert.equal(manifest.devDependencies['@deepseek-ai/dsh-client-ui-conversation'], '>=0.3.0-rc.1');
   assert.match(clientReadme, /conversation\.session\.header\.actions/);
   assert.doesNotMatch(clientReadme, /conversation\.hero\.context/);
   assert.match(source, /conversation\.session\.header\.actions/);
@@ -1231,7 +1233,7 @@ test('disposes Client slot contributions through a real Cordis Client context', 
     loadRuntimeClientExports(),
     import('react'),
     import('react/jsx-runtime'),
-    import('@deepseek-ai/dsh-client-ui-slots'),
+    import('./fixtures/client-modules.mjs').then(m => m.slots),
   ]);
   const { SlotRegistry } = runtime;
   const { apply, inject } = handoffs[0].factory((specifier) => {
@@ -1245,6 +1247,7 @@ test('disposes Client slot contributions through a real Cordis Client context', 
   });
 
   const ctx = new Context();
+  ctx.provide('uiSession.sessionStatus', {});
   ctx.provide('uiConversation', {
     events: { register: () => () => {} },
     views: { register: () => () => {} },

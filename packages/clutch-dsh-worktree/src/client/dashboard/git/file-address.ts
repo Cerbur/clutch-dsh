@@ -52,7 +52,7 @@ export function buildSessionFileAddress(
     !identity(target).startsWith(identity(sessionRoot) + '/')) {
     throw new GitFileAddressError('The changed file is outside the Session working directory');
   }
-  // Compute the relative path explicitly so Windows casing and extended prefixes
-  // cannot make the native lexical helper emit an accidental absolute address.
-  return fileAddressFor(sessionId, cwd, target.slice(sessionRoot.length + 1));
+  // rc.1 resolves relative addresses against the live working directory.
+  // Pin the validated file even if the Session moves after opening the tab.
+  return fileAddressFor(sessionId, cwd, target);
 }

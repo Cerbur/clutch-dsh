@@ -63,15 +63,15 @@ package 的 DSH `peerDependencies` 使用不低于 compatibility floor 的范围
 约束；`devDependencies` 只用于当前 checkout 的本地 typecheck、build 和 test，不是发布后的
 runtime 版本承诺。
 
-本 package 的最低 DSH 兼容 graph 为 `dsh-v0.2.2-rc.2`：
+本 package 的最低 DSH 兼容 graph 为 `dsh-v0.3.0-rc.1`：
 
 | 项目                    | 约束                                                                                                        |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------- |
-| DSH compatibility floor | `dsh-v0.2.2-rc.2`                                                                                           |
-| verified DSH graph      | `dsh-v0.2.2-rc.2`                                                                                           |
-| package DSH range  | 所有 DSH 同步版本线的直接依赖（含 workspace path 工具、peer 和开发依赖）使用 `>=0.2.2-rc.2`                                                          |
-| local validation graph  | workspace lockfile 将这些直接依赖解析为 `0.2.2-rc.2`；Cordis peer `^4.1.0`、dev `4.1.0`；旧图仅通过 test-only alias 保留回归 |
-| unsupported graph       | `dsh-v0.2.2-rc.2` 之前的版本，包括 `dsh-v0.2.2-rc.1`；更早 graph 也不满足当前 Client 和 WorkspaceSource contract |
+| DSH compatibility floor | `dsh-v0.3.0-rc.1`                                                                                           |
+| verified DSH graph      | `dsh-v0.3.0-rc.1`                                                                                           |
+| package DSH range  | 所有 DSH 同步版本线的直接依赖（含 workspace path 工具、peer 和开发依赖）使用 `>=0.3.0-rc.1`                                                          |
+| local validation graph  | workspace lockfile 将这些直接依赖解析为 `0.3.0-rc.1`；Cordis peer `^4.2.0`、dev `4.2.0`；旧图仅通过 test-only alias 保留回归 |
+| unsupported graph       | `dsh-v0.3.0-rc.1` 之前的版本，包括 `dsh-v0.2.3-alpha.4`；更早 graph 也不满足当前 Client 和 WorkspaceSource contract |
 | forward compatibility   | 更高版本只有在保持 Controller、Store、WorkspaceSource、Connection 和 Slot contract 时才可候选，必须重新验证 |
 
 ## 安装来源
@@ -141,7 +141,7 @@ dsh plugin --profile web add @cerbur/clutch-dsh-worktree
 - `package.json` 保留 `dsh.bundle.patch`、`publishConfig.access: "public"` 和
   `prepare: "pnpm run build"`；`packageManager` 保持项目实际使用的 pnpm 版本，不要借此升级依赖；
 - 宿主提供的 DSH 服务声明在 `peerDependencies`，直接导入的 `@deepseek-ai/dsh-util-workspace-path` 声明在 `dependencies`，两者使用相同兼容范围；
-- 发布前确认 DSH compatibility floor 仍为 `dsh-v0.2.2-rc.2`；运行 package manifest、Client
+- 发布前确认 DSH compatibility floor 仍为 `dsh-v0.3.0-rc.1`；运行 package manifest、Client
   composition 和 read-only `WorkspaceSource` 回归测试；不要恢复 legacy monolithic Client runtime 或
   `WorkspaceSource.set()` 兼容分支；
 - `lib/` 不提交到 Git，由 `prepare` 从当前源码生成；Git 依赖安装和打包/发布都使用同一条构建

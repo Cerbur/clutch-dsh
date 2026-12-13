@@ -9,7 +9,9 @@ function findAppFrame(element: HTMLElement): HTMLElement | null {
 }
 
 /** An outgoing dock can still cover Summary after DSH clears both open flags. */
-function fullscreenCoverage(frame: HTMLElement): boolean | Animation {
+function popoverCoverage(frame: HTMLElement): boolean | Animation {
+  // AppFrame exposes the mobile drawer as a modal navigation surface.
+  if (frame.hasAttribute('data-sidebar-drawer') && !frame.hasAttribute('data-sidebar-collapsed')) return true;
   const flag = frame.getAttribute('data-rightbar-fullscreen');
   if (flag !== null && flag !== 'false') return true;
   // DSH reports fullscreen on AppFrame after the slide. The visible Session's
@@ -36,15 +38,15 @@ function fullscreenCoverage(frame: HTMLElement): boolean | Animation {
 }
 
 /** Input can arrive before a pending MutationObserver update commits to React. */
-export function isRightbarFullscreen(trigger: HTMLElement): boolean {
+export function isPopoverCovered(trigger: HTMLElement): boolean {
   const frame = findAppFrame(trigger);
-  return frame !== null && fullscreenCoverage(frame) !== false;
+  return frame !== null && popoverCoverage(frame) !== false;
 }
 
-/** Observe DSH AppFrame's rightbar fullscreen state when the trigger lives inside it. */
-export function observeRightbarFullscreen(
+/** Observe modal navigation and fullscreen docks in the trigger's own AppFrame. */
+export function observePopoverCoverage(
   trigger: HTMLElement,
-  publish: (fullscreen: boolean) => void,
+  publish: (covered: boolean) => void,
 ): () => void {
   const frame = findAppFrame(trigger);
   const view = trigger.ownerDocument.defaultView;
@@ -54,7 +56,7 @@ export function observeRightbarFullscreen(
   }
   let pendingSlide: Animation | undefined;
   const update = () => {
-    const coverage = fullscreenCoverage(frame);
+    const coverage = popoverCoverage(frame);
     publish(coverage !== false);
     const slide = typeof coverage === 'boolean' ? undefined : coverage;
     if (slide === pendingSlide) return;
@@ -72,7 +74,7 @@ export function observeRightbarFullscreen(
     // change its presentation. Recheck when the panel or its host changes.
     if (records.some(({ target }) => !target.parentElement?.closest('[data-sidebar-right-panel]'))) update();
   });
-  observer.observe(frame, { attributes: true, attributeFilter: ['data-rightbar-fullscreen'] });
+  observer.observe(frame, { attributes: true, attributeFilter: ['data-rightbar-fullscreen', 'data-sidebar-drawer', 'data-sidebar-collapsed'] });
   const rightbar = frame.querySelector(':scope > [data-rightbar-col]');
   if (rightbar) observer.observe(rightbar, {
     subtree: true, childList: true, attributes: true,

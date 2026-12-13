@@ -6,12 +6,8 @@ import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { registerWorktreeTools, createWorktreeToolSessionPort } from '../lib/tool/index.js';
 
-// DSH split registry and execution into separate plugins. Preserve the same
-// real-loop assertions while mounting the native executor on the new graph.
-async function installNativeExecutor(ctx, root) {
-  if (typeof ctx.tools.setExecutor !== 'function') return;
-  const requireExecutor = createRequire(path.join(root, 'packages/core/tool-executor-native/package.json'));
-  await ctx.plugin(await import(pathToFileURL(requireExecutor.resolve('@deepseek-ai/dsh-tool-executor-native')).href));
+async function installNativeRegistry(ctx, load) {
+  await ctx.plugin(await load('@deepseek-ai/dsh-tool-registry-native'));
 }
 
 for (const mode of ['queue', 'steer']) for (const boundary of ['system-prompt/assemble', 'agent/request'])
@@ -20,19 +16,19 @@ test(`real native loop does not execute an identical relay retry twice while cla
   if (!root) return t.skip('Set DSH_NATIVE_SOURCE to exercise the deployed native Agent loop.');
   const installed = createRequire(path.join(root, 'packages/core/agent-loop/package.json'));
   const load = (name) => import(pathToFileURL(installed.resolve(name)).href);
-  const [{ Context }, { default: Llm, LlmAdapter }, { default: Sessions, SessionId },
+  const [{ Context }, { default: Llm, LlmAdapter }, { SessionId }, { default: Sessions }, { default: Data },
     { default: Projections }, { default: Prompt }, { default: Tools },
     { default: Agents, installModelSelection }, { default: Loop }] = await Promise.all([
-    load('@deepseek-ai/cordis'), load('@deepseek-ai/dsh-llm'), load('@deepseek-ai/dsh-session'),
+    load('@deepseek-ai/cordis'), load('@deepseek-ai/dsh-llm'), load('@deepseek-ai/dsh-session'), load('@deepseek-ai/dsh-session-store'), load('@deepseek-ai/dsh-session-data-persisted'),
     load('@deepseek-ai/dsh-session-projection'), load('@deepseek-ai/dsh-system-prompt'),
     load('@deepseek-ai/dsh-tools'), load('@deepseek-ai/dsh-agent'), load('@deepseek-ai/dsh-agent-loop'),
   ]);
   const ctx = new Context();
   const { promise: gate, resolve: release } = Promise.withResolvers();
   t.after(async () => { release(); await ctx.fiber.dispose(); });
-  for (const plugin of [Llm, Sessions, Projections, Prompt, Tools, Agents]) await ctx.plugin(plugin);
-  await installNativeExecutor(ctx, root);
-  await ctx.plugin(Loop, { agents: [] });
+  for (const plugin of [Llm, Sessions, Data, Projections, Prompt, Tools, Agents]) await ctx.plugin(plugin);
+  await installNativeRegistry(ctx, load);
+  await ctx.plugin(Loop, {});
   const requests = [];
   class Adapter extends LlmAdapter {
     async *stream(request) {
@@ -90,17 +86,17 @@ for (const { providers, uncertain } of [
   const installed = createRequire(path.join(root, 'packages/core/agent-loop/package.json'));
   const load = (name) => import(pathToFileURL(installed.resolve(name)).href);
   const [{ Context }, { default: Llm, LlmAdapter, createUserMessage },
-    { default: Sessions, SessionId }, { default: Projections }, { default: Prompt },
+    { SessionId }, { default: Sessions }, { default: Data }, { default: Projections }, { default: Prompt },
     { default: Tools }, { default: Agents, installModelSelection }, { default: Loop }] = await Promise.all([
-    load('@deepseek-ai/cordis'), load('@deepseek-ai/dsh-llm'), load('@deepseek-ai/dsh-session'),
+    load('@deepseek-ai/cordis'), load('@deepseek-ai/dsh-llm'), load('@deepseek-ai/dsh-session'), load('@deepseek-ai/dsh-session-store'), load('@deepseek-ai/dsh-session-data-persisted'),
     load('@deepseek-ai/dsh-session-projection'), load('@deepseek-ai/dsh-system-prompt'),
     load('@deepseek-ai/dsh-tools'), load('@deepseek-ai/dsh-agent'), load('@deepseek-ai/dsh-agent-loop'),
   ]);
   const ctx = new Context();
   t.after(() => ctx.fiber.dispose());
-  for (const plugin of [Llm, Sessions, Projections, Prompt, Tools, Agents]) await ctx.plugin(plugin);
-  await installNativeExecutor(ctx, root);
-  const stepAdmission = typeof ctx.tools.resolve === 'function';
+  for (const plugin of [Llm, Sessions, Data, Projections, Prompt, Tools, Agents]) await ctx.plugin(plugin);
+  await installNativeRegistry(ctx, load);
+  const stepAdmission = typeof ctx.tools.setRoot === 'function';
   const nullableWire = providers.includes('mock') && !stepAdmission;
   const unrelatedParameters = { type: 'object', properties: { note: { type: 'string' } }, additionalProperties: false };
   ctx.tools.register({
@@ -108,7 +104,7 @@ for (const { providers, uncertain } of [
     output: { schema: { type: 'object', properties: {}, additionalProperties: false }, render: () => [{ type: 'text', text: '{}' }] },
     execute: async () => ({}),
   });
-  await ctx.plugin(Loop, { agents: [] });
+  await ctx.plugin(Loop, {});
   let command;
   ctx.provide('commands', { register(value) { command = value; return () => {}; } });
   const requests = [];
@@ -182,15 +178,11 @@ for (const { providers, uncertain } of [
   parent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Start native QA' }] }));
   await parent.whenIdle();
   const run = async (name, args) => {
-    let result;
-    if (typeof ctx.tools.resolve === 'function') {
-      const toolSet = await ctx.tools.resolve({ agent: parent, modelSelection: parent.model.current(), signal });
-      try {
-        const batch = await ctx.tools.execute({ calls: [{ type: 'tool-call', id: 'native-' + requests.length, name, arguments: JSON.stringify(args) }], agent: parent, signal, toolSet });
-        assert.equal(batch.results.length, 1);
-        result = batch.results[0].result;
-      } finally { toolSet.dispose(); }
-    } else result = await ctx.tools.execute({ name, arguments: args, agent: parent, callId: 'native-' + requests.length, signal });
+    const { ToolStep } = await load('@deepseek-ai/dsh-tools/pipeline');
+    const toolStep = ToolStep.capture(ctx.tools, parent);
+    const batch = await ctx.tools.execute({ calls: [{ type: 'tool-call', id: 'native-' + requests.length, name, arguments: JSON.stringify(args) }], agent: parent, signal, toolStep });
+    assert.equal(batch.results.length, 1);
+    const result = batch.results[0].result;
     assert.equal(result.isError, false, JSON.stringify(result.content));
     return JSON.parse(result.content[0].text);
   };

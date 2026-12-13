@@ -5,9 +5,9 @@ package, including conditional result reporting. Public tool names stay stable.
 This is a conservative **author/native portability profile**, not a claim that all
 providers implement the same JSON Schema dialect or that live E2E has passed.
 
-**2026-11-06 host boundary update:** DSH `0.2.2-rc.1` (`66491b05e3`) owns tool
+**Host boundary** — DSH `0.3.0-rc.1` (`bb6cdc3826`) owns tool
 declarations before its presentation waterfall and deep-freezes loop requests.
-On hosts with `tools.resolve`, `nullableToolProviders` is a legacy-only option:
+On hosts with root tool registries, `nullableToolProviders` is a legacy-only option:
 the plugin preserves provider-owned declarations and leaves strict wire conversion
 to the native adapter. It does not mutate frozen requests or replace executors.
 The legacy projection described below remains active and tested on older graphs.
@@ -56,8 +56,8 @@ OpenAI-compatible gateway is not the DeepSeek official API.
    than silently losing fields. This low-level projector retains historical DSH
    disjoint-union support; that capability is **not permission** to register unions.
 3. **DSH native/PTC:** current tool admission and separate native/PTC executors
-   are exercised against DSH 0.2.2-rc.1. Schema validation comes from dsh-tools;
-   jsonSchemaToTs now comes from dsh-tool-executor-ptc. Explicit legacy aliases
+   are exercised against DSH 0.3.0-rc.1. Schema validation comes from dsh-tools;
+   jsonSchemaToTs now comes from dsh-tool-registry-ptc. Explicit legacy aliases
    retain registry schemas/sdkSchemas and renderToolsSdk regressions without
    declaring support for old Hosts. The native schema vocabulary accepts more
    than this package profile, including oneOf, but

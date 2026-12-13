@@ -1805,9 +1805,12 @@ test('Surface connects dashboard actions and preserves external Dashboard naviga
   // A non-head current Session owns both the Dashboard and native file preview.
   bindings.unshift({ workspaceId: 'repo', worktreeId: 'wt', sessionId: 'head' });
   sourceState.sessions.ids = ['head', 'current'];
+  sourceState.sessions.byId.current = { cwd: '/original-workspace' };
+  surfaceInput.currentSessionDirectory = () => ({ sessionId: 'current', cwd: record.absolutePath });
   render().onOpenFile('src/index.ts', { line: 7 });
+  delete surfaceInput.currentSessionDirectory;
   assert.deepEqual(calls.splice(0), [
-    ['resource', 'dsh-resource://file/session/current/src/index.ts', { line: 7 }],
+    ['resource', 'dsh-resource://file/session/current//tmp/repo%20with%20spaces/%E6%94%AF%E4%BB%98/src/index.ts', { line: 7 }],
     ['openRightSidebar'],
   ]);
   bindings.shift();
@@ -1817,15 +1820,15 @@ test('Surface connects dashboard actions and preserves external Dashboard naviga
   render().onOpenFile('src/index.ts', { line: 8 });
   render().onOpenFile('../../README.md');
   assert.deepEqual(calls.splice(0), [
-    ['resource', 'dsh-resource://file/session/current/src/index.ts', { line: 8 }],
+    ['resource', 'dsh-resource://file/session/current//tmp/repo%20with%20spaces/%E6%94%AF%E4%BB%98/packages/app/src/index.ts', { line: 8 }],
     ['openRightSidebar'],
     ['error', { code: 'GIT_FILE_OUTSIDE_SESSION', message: en['dashboard.git.outsideSession'], retryable: false }],
   ]);
-  // A legacy binding keeps the original native cwd, so its relative path includes the package prefix.
+  // A legacy binding keeps the original native cwd, and resolves to the same absolute file.
   sourceState.sessions.byId.current = { cwd: record.absolutePath };
   render().onOpenFile('src/index.ts');
   assert.deepEqual(calls.splice(0), [
-    ['resource', 'dsh-resource://file/session/current/packages/app/src/index.ts', undefined],
+    ['resource', 'dsh-resource://file/session/current//tmp/repo%20with%20spaces/%E6%94%AF%E4%BB%98/packages/app/src/index.ts', undefined],
     ['openRightSidebar'],
   ]);
   target = record;
@@ -2049,7 +2052,7 @@ test('Surface connects dashboard actions and preserves external Dashboard naviga
   sourceState.sessions.ids.push('preferred');
   findAll(renderTree(false), (item) => item.type === 'Dashboard')[0].props.onOpenFile('README.md');
   assert.deepEqual(calls.splice(0), [
-    ['resource', 'dsh-resource://file/session/preferred/README.md', undefined], ['openRightSidebar'],
+    ['resource', 'dsh-resource://file/session/preferred//tmp/repo%20with%20spaces/%E6%94%AF%E4%BB%98/README.md', undefined], ['openRightSidebar'],
   ]);
   assert.equal(
     findAll(renderTree(false), (item) => item.type === 'Dashboard').length,

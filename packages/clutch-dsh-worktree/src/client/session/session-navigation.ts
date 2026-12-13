@@ -1,9 +1,12 @@
 import type { Context } from '@deepseek-ai/cordis';
-import type {} from '@deepseek-ai/dsh-api-session-controller/client';
+import type { ISessions as Sessions } from '@deepseek-ai/dsh-api-session-controller/client';
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client';
 import type { SessionId } from '@deepseek-ai/dsh-session/types';
 
-type Sessions = Context['sessions'];
+// The Host Store and the browser Controller augment the same Cordis key.
+export function clientSessions(ctx: Context): Sessions {
+  return ctx.sessions as unknown as Sessions;
+}
 type UiWorkspace = Context['uiWorkspace'];
 type CompatibleUiWorkspace = Omit<UiWorkspace, 'openSession'> & {
   readonly openSession?: UiWorkspace['openSession'];

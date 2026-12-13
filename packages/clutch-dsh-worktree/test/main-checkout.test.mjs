@@ -11,7 +11,7 @@ import { loadWorktreeView } from '../lib/client/view/worktree-view-read.js';
 import { createMainWorktreeRecord } from '../lib/client/dashboard/dashboard-selection.js';
 import { buildSessionFileAddress } from '../lib/client/dashboard/git/file-address.js';
 
-test('Main in a monorepo subdirectory uses Workspace-relative file addresses', () => {
+test('Main in a monorepo subdirectory pins file addresses to the Workspace directory', () => {
   const record = createMainWorktreeRecord(
     { workspaceId: 'ws', path: '/repo/packages/plugin' },
     'main',
@@ -19,7 +19,7 @@ test('Main in a monorepo subdirectory uses Workspace-relative file addresses', (
     { gitRootPath: '/repo' },
   );
   const address = buildSessionFileAddress('session', 'src/index.ts', record.absolutePath, record.absolutePath, record.gitRootPath);
-  assert.equal(address, 'dsh-resource://file/session/session/src/index.ts');
+  assert.equal(address, 'dsh-resource://file/session/session//repo/packages/plugin/src/index.ts');
 });
 
 const execFile = promisify(execFileCallback);
@@ -63,8 +63,8 @@ test('real nested checkout projects branch, exact tags and detached commits with
     assert.equal(view.checkout.currentHead.kind, 'tag');
     const main = createMainWorktreeRecord({ workspaceId: 'ws', path: working }, null, '', view.checkout);
     assert.equal(main.currentBranch, null);
-    assert.equal(buildSessionFileAddress('s', 'index.ts', main.absolutePath, main.absolutePath, main.gitRootPath),
-      'dsh-resource://file/session/s/index.ts');
+    assert.deepEqual(parseFileAddress(buildSessionFileAddress('s', 'index.ts', main.absolutePath, main.absolutePath, main.gitRootPath)),
+      { scope: 'session', sessionId: 's', path: main.absolutePath.replaceAll('\\', '/') + '/index.ts' });
     const created = await manager.createWorktree({ workspaceId: 'ws', branch: 'HEAD', fromHead: true, newBranch: 'from-tag' });
     assert.equal(created.baseCommit, commit);
     assert.equal(created.baseBranch, undefined);
@@ -180,8 +180,8 @@ test('Main resolves the owning linked checkout through a nested Workspace path a
     const main = createMainWorktreeRecord({ workspaceId: 'ws', path: workspace.rootPath }, undefined, '', checkout);
     const address = parseFileAddress(buildSessionFileAddress('s', 'index.ts', main.absolutePath, main.absolutePath, main.gitRootPath));
     assert.equal(address.scope, 'session');
-    assert.equal(address.path, 'index.ts');
-    assert.equal(await readFile(path.join(workspace.rootPath, address.path), 'utf8'), '// linked\n');
+    assert.equal(address.path, main.absolutePath.replaceAll('\\', '/') + '/index.ts');
+    assert.equal(await readFile(address.path, 'utf8'), '// linked\n');
     const created = await manager.createWorktree({ workspaceId: 'ws', branch: 'HEAD', fromHead: true, newBranch: 'from-linked-tag' });
     assert.equal(created.baseCommit, checkout.currentHead.commit);
     assert.equal(await readFile(path.join(created.absolutePath, 'index.ts'), 'utf8'), '// linked\n');

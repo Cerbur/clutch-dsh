@@ -7,7 +7,7 @@ import * as JSX from 'react/jsx-runtime';
 import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { JSDOM } from 'jsdom';
-import * as slotModule from '@deepseek-ai/dsh-client-ui-slots';
+import { slots as slotModule } from './fixtures/client-modules.mjs';
 import * as cordis from '@deepseek-ai/cordis';
 import * as store from '@deepseek-ai/dsh-client-store';
 import ts from 'typescript';
@@ -89,7 +89,7 @@ for (const nativeScroller of [true, false]) test(`workspace slot preserves shell
   const nativeRenderer = await readFile(new URL(import.meta.resolve('@deepseek-ai/dsh-client-ui-renderer/client')), 'utf8');
   new Function('window', nativeRenderer)({ __ModuleLoader__: { load: (entry) => entries.push(entry) } });
   const modules = { '@deepseek-ai/cordis': cordis, '@deepseek-ai/dsh-client-store': store,
-    '@deepseek-ai/dsh-client-ui-slots': slotModule, react: React, 'react/jsx-runtime': JSX,
+    '@deepseek-ai/dsh-client-ui-slots/client': slotModule, react: React, 'react/jsx-runtime': JSX,
     'react-dom': { createPortal }, 'react-dom/client': { createRoot } };
   const runtime = entries[0].factory((name) => { assert.ok(modules[name], name); return modules[name]; });
   const ctx = new cordis.Context();

@@ -1,4 +1,4 @@
-import type { Context } from '@deepseek-ai/cordis';
+import { Service, type Context } from '@deepseek-ai/cordis';
 import {
   registerWorktreeInstructions,
   type WorktreeInstructionHost,
@@ -37,7 +37,7 @@ import { createWorktreeSessionCreation } from './session-creation.js';
 import { createWorktreeError } from '../contract/index.js';
 import type { WorktreeSessionCreationRequest, WorktreeSessionCreationResult } from '../contract/index.js';
 import type { WorktreeBaselineSyncRequest, WorktreeSessionDispatchResult } from '../contract/baseline-sync.js';
-import { createNativeWorktreeSessionDirectoryPort, createNativeTaskSessionPort } from './native-session.js';
+import { createNativeWorktreeSessionDirectoryPort, createNativeTaskSessionPort, type NativeContext } from './native-session.js';
 import { mountAgentTools } from './agent-tools.js';
 import { WorktreeToolChanges } from './worktree-tool-changes.js';
 import { WorkspaceCheckoutWatcher } from './checkout-head-watcher.js';
@@ -86,6 +86,12 @@ export class WorktreeRemoteService extends TypertRemoteService {
   private readonly toolChanges = new WorktreeToolChanges();
   private readonly gitWatches = new GitChangeWatches();
   private readonly checkoutWatcher: WorkspaceCheckoutWatcher;
+  private readonly initialTools: Promise<void>;
+
+  async [Service.init](): Promise<void> {
+    await this.initialTools;
+  }
+
   private readonly toolSettings: WorktreeToolSettings;
   private toolRuntime: WorktreeToolRuntime = { runtime: 'waiting' };
   private baselineSync?: ReturnType<typeof createBaselineSync>;
@@ -170,7 +176,7 @@ export class WorktreeRemoteService extends TypertRemoteService {
         if (this.baselineSync === sync) this.baselineSync = undefined;
       }, 'clutch-dsh-worktree: baseline task cleanup');
     });
-    mountAgentTools(ctx, forge, {
+    this.initialTools = mountAgentTools(ctx, forge, {
       nullableToolProviders: config.nullableToolProviders,
       manager, samePhysicalPath, dsh, settings: this.toolSettings,
       changed: (workspaceId, worktreeId) => this.toolChanges.changed(workspaceId, worktreeId),
@@ -185,7 +191,8 @@ export class WorktreeRemoteService extends TypertRemoteService {
       () => () => this.manager.close(),
       'clutch-dsh-worktree: Host manager cleanup',
     );
-    this.remote = createWorktreeRemoteProjection(manager);
+    this.remote = createWorktreeRemoteProjection(manager, (id) =>
+      (ctx.get('agents') as NativeContext['agents'] | undefined)?.get(id));
   }
 
   // 这些方法保持为薄边界，生成的 Typert 描述符只看到 contract-safe 签名；错误归一化

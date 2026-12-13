@@ -529,7 +529,7 @@ test('production popover toggles accessibly, stays open during conversation, and
   }
 });
 
-test('observeRightbarFullscreen tracks only the owning AppFrame and disconnects on dispose', async () => {
+test('observePopoverCoverage tracks only the owning AppFrame and disconnects on dispose', async () => {
   const dom = new JSDOM(
     '<div id="other" data-rightbar-fullscreen="true"><div data-shell-overlay></div></div>' +
     '<div id="frame"><header><button id="trigger"></button></header><div data-shell-overlay></div></div>',
@@ -539,7 +539,7 @@ test('observeRightbarFullscreen tracks only the owning AppFrame and disconnects 
   const other = document.getElementById('other');
   const trigger = document.getElementById('trigger');
   const values = [];
-  const dispose = placement.observeRightbarFullscreen(trigger, (value) => values.push(value));
+  const dispose = placement.observePopoverCoverage(trigger, (value) => values.push(value));
   assert.deepEqual(values, [false], 'unrelated fullscreen frame does not hide this trigger');
   other.removeAttribute('data-rightbar-fullscreen');
   await Promise.resolve();
@@ -694,7 +694,7 @@ test('rightbar fullscreen hides Summary without overwriting preference, restores
     dock.style.visibility = 'hidden';
     dock.getAnimations = () => [{ transitionProperty: 'transform', playState: 'running', finished: resize.promise }];
     await React.act(async () => { panel.setAttribute('data-sidebar-right-panel', 'fullscreen'); });
-    assert.equal(placement.isRightbarFullscreen(button()), false, 'a hidden dock cannot cover Summary');
+    assert.equal(placement.isPopoverCovered(button()), false, 'a hidden dock cannot cover Summary');
     assert.equal(document.querySelector('[data-worktree-popover]'), summary);
     await React.act(async () => { dock.getAnimations = () => []; resize.resolve(); });
     assert.equal(document.querySelector('[data-worktree-popover]'), summary);
@@ -748,7 +748,7 @@ test('rightbar fullscreen hides Summary without overwriting preference, restores
       frame.removeAttribute('data-rightbar-fullscreen');
     });
     assert.equal(document.querySelector('[data-worktree-popover]'), null, 'the outgoing fullscreen dock still covers Summary');
-    assert.equal(placement.isRightbarFullscreen(button()), true);
+    assert.equal(placement.isPopoverCovered(button()), true);
     assert.equal(reads, beforeExitReads);
     assert.equal(watches.size, 0);
     assert.equal(timers.size, 0);
@@ -768,6 +768,22 @@ test('rightbar fullscreen hides Summary without overwriting preference, restores
     assert.equal(document.querySelector('[data-worktree-popover]'), null);
     await React.act(async () => { panel.removeAttribute('data-sidebar-right-open'); });
     assert.ok(document.querySelector('[data-worktree-popover][data-state="open"]'));
+
+    // An open mobile drawer owns focus and must not be covered by the panel.
+    await React.act(async () => {
+      frame.setAttribute('data-sidebar-drawer', 'true');
+      assert.equal(placement.isPopoverCovered(button()), true);
+    });
+    assert.equal(document.querySelector('[data-worktree-popover]'), null);
+    assert.deepEqual(closedMarks(), []);
+    assert.equal(watches.size, 0);
+    await React.act(async () => { frame.setAttribute('data-sidebar-collapsed', 'true'); });
+    assert.ok(document.querySelector('[data-worktree-popover][data-state="open"]'));
+    assert.deepEqual(closedMarks(), []);
+    await React.act(async () => {
+      frame.removeAttribute('data-sidebar-drawer');
+      frame.removeAttribute('data-sidebar-collapsed');
+    });
 
     // Manual close during exit animation: fullscreen cancels retention and stays closed on exit.
     await React.act(async () => button().click());

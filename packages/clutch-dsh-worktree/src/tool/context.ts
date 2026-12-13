@@ -59,16 +59,16 @@ export async function defaultBase(
   };
 }
 
-/** Recheck native identity, binding and physical cwd before cross-Session operations. */
+/** Recheck native identity and physical cwd, returning the verified Worktree id or undefined for Local. */
 export async function authorize(
   sessionId: string,
   workspaceId: string,
   options: Options,
   write = false,
-): Promise<void> {
+): Promise<string | undefined> {
   const session = await options.dsh.getSession(sessionId);
   if (!session) throw new Error('Session is outside the calling Workspace or unavailable');
-  if (session.workspaceId !== undefined && session.workspaceId !== workspaceId)
+  if (session.sessionId !== sessionId || (session.workspaceId !== undefined && session.workspaceId !== workspaceId))
     throw new ToolAuthorizationError('Session is outside the calling Workspace or unavailable');
   // The read-only relation listing deliberately tolerates a missing Workspace
   // root. Native admission must still pass Manage's stricter write/cwd gate.
@@ -101,6 +101,7 @@ export async function authorize(
     if (!(await options.samePhysicalPath(session.cwd, root.rootPath)))
       throw new ToolAuthorizationError('Session cwd does not match the Workspace root');
   }
+  return binding?.worktreeId;
 }
 
 export function createToolContext(
