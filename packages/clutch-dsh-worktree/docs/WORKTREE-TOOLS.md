@@ -236,7 +236,24 @@ throughout, inspect actual parameter payloads and confirm pushed reports at the 
 At `bb6cdc3826`, the loop captures a ToolStep before prompt assembly. Each Agent's
 scope includes its own AgentToolRegistry from `@deepseek-ai/dsh-tools/pipeline`.
 The plugin prepares existing Agents at load and new Agents on `agent/created`.
-It publishes authorized names with `set` before the first capture. Native roots
+The Session Controller attaches Workspace membership after creation or fork. When scope
+is unknown or a refresh is pending, a single new `next-turn` insertion in `agent/inbox/spliced`
+arms a temporary `agent/inbox/inserted` listener for that delivery. Edits, removals, bulk
+splices and `next-step` messages never claim maintenance. The splice does not distinguish
+steering from non-waking notices in the latter queue. This lets installed Forge
+listeners claim creation or restoration first, regardless of plugin load order. If the
+Agent remains idle, `runMaintenance` can check membership or await the pending selection
+before the loop wakes. Both new Worktree creation and successful Remote binding refresh the live Agent.
+The fork coordinator awaits Remote binding before returning the child. Agent relays wait for a pending
+selection and read receipts again before insertion. Cancellation releases only the sender's wait.
+An independent native producer can still call `followup` before the RPC returns. In rc.1,
+`runMaintenance` is exclusive. Forge releases it and calls `wakeDriver` synchronously without an
+intermediate idle event. The loop captures its ToolStep before any awaited prompt or pre-step hook.
+If a healthy checkout passes that check first, the external step keeps its earlier catalog.
+The next capture sees the completed selection. Never replay the message or modify a captured step.
+Switching scope invalidates stale Local probes and retains command and reporting grants.
+Repeating the same binding preserves previously granted Worktree tools.
+The registry publishes authorized names with `set` before the first capture. Native roots
 declare the tools directly. PTC roots expose run_code and pin the SDK bindings.
 Disabled automatic preferences skip managed Worktree Git reads. Existing enabled
 capabilities retain their Agent lifetime; unloading revokes even previously admitted handles.
@@ -245,9 +262,10 @@ Automatic discovery failures reading bindings, settings, Worktree availability o
 cwd data skip new capabilities without blocking unrelated native/PTC requests. This applies
 to the legacy assembly path too. Previously enabled/report tools remain visible and retain
 their normal runtime checks; unavailable authorization cannot deliver messages/reports or
-consume a report token. Cancellation/disposal and confirmed identity/cwd denials
-(`ToolAuthorizationError` or Manager `SESSION_CWD_MISMATCH`) still propagate.
-No exception from actual execution is swallowed.
+consume a report token. Automatic startup and inbox discovery log confirmed identity/cwd
+denials (`ToolAuthorizationError` or Manager `SESSION_CWD_MISMATCH`) for that Agent alone.
+Explicit activation, binding and execution still surface denials. Cancellation and disposal
+stop admission. Actual registration conflicts still fail the optional module.
 
 Current model configuration uses `agent.model.select` before step preparation, and inheritance
 reads `agent.model.current` or cold `pending/lastUsed` projections. This native Session-local

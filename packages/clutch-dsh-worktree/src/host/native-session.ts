@@ -85,7 +85,7 @@ export function createNativeWorktreeSessionDirectoryPort(ctx: Context, forge?: F
           await forge?.assertReady(control);
           control.throwIfAborted();
           await bind();
-          await sessionBound(result.agent, control);
+          await sessionBound(result.agent, control, record);
         }, () => { entryStarted = true; });
       } catch (error) {
         if (entryStarted) throw error;

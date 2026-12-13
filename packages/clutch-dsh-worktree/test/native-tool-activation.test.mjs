@@ -6,6 +6,10 @@ import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { registerWorktreeTools } from '../lib/tool/index.js';
+import { createAgentRelaySender } from '../lib/tool/agent-relay.js';
+import { createWorktreeSessionForkCoordinator } from '../lib/client/session/worktree-session-fork.js';
+import { DshHostReadAdapter } from '../lib/host/dsh-read-adapter.js';
+import { createWorktreeRemoteProjection } from '../lib/host/remote.js';
 import { sessionBound } from '../lib/host/session-tools.js';
 import { providerError } from '../lib/provider/types.js';
 
@@ -132,13 +136,11 @@ test(`current DSH admits automatic ${scope} tools before first ${mode} assembly 
     await assert.rejects(tool.execute({}, { agent: existing, signal }), /disposed/);
 });
 
-for (const mode of ['native', 'ptc']) for (const scope of ['local', 'worktree'])
-test(`current ${mode}/${scope} automatic probe failures preserve ordinary requests without granting tools`, async (t) => {
+async function loopFixture(t, mode) {
   const root = process.env.DSH_NATIVE_SOURCE;
-  if (!root) return t.skip('Set DSH_NATIVE_SOURCE to exercise current step admission.');
   const installed = createRequire(path.join(root, 'packages/core/agent-loop/package.json'));
   const load = (name) => import(pathToFileURL(installed.resolve(name)).href);
-  const [{ Context }, { default: Llm, LlmAdapter, createUserMessage }, { SessionId }, { default: Sessions }, { default: Data },
+  const [{ Context }, { default: Llm, LlmAdapter, createUserMessage }, { SessionId, buildSessionHeader }, { default: Sessions }, { default: Data },
     { default: Projections }, { default: Prompt }, { default: Tools },
     { default: Agents }, { default: Loop }] = await Promise.all([
     load('@deepseek-ai/cordis'), load('@deepseek-ai/dsh-llm'), load('@deepseek-ai/dsh-session'), load('@deepseek-ai/dsh-session-store'), load('@deepseek-ai/dsh-session-data-persisted'),
@@ -158,6 +160,299 @@ test(`current ${mode}/${scope} automatic probe failures preserve ordinary reques
     }
   }
   ctx.llm.registerAdapter(['mock'], new Adapter());
+  return { ctx, requests, capture, createUserMessage, SessionId, buildSessionHeader };
+}
+
+for (const first of ['worktree', 'forge']) for (const hold of [
+  'creation', 'restoration', 'pending binding', 'healthy fork', 'healthy relay', 'healthy external input',
+  'notice before creation', 'notice before restoration', 'edited notice before restoration',
+])
+test(`rc.1 Forge ${hold} with ${first} loaded first`, async (t) => {
+  const root = process.env.DSH_NATIVE_SOURCE;
+  if (!root) return t.skip('Set DSH_NATIVE_SOURCE to exercise Forge inbox holds.');
+  const { ctx, requests, capture, createUserMessage, SessionId } = await loopFixture(t, 'native');
+  const forge = path.join(root, 'packages/experimental/client-ui-forge/lib');
+  const { ForgePanelController } = await import(pathToFileURL(path.join(forge, 'index.js')).href);
+  const { WorktreeCreations } = await import(pathToFileURL(path.join(forge, 'types/worktree.js')).href);
+  const sessionId = SessionId('held');
+  const creating = hold.endsWith('creation');
+  const healthy = hold.startsWith('healthy');
+  const pending = healthy || hold === 'pending binding';
+  const state = { request: { from: null, name: 'test' }, created: creating ? null : { path: '/checkout' }, locked: false };
+  let checked = 0;
+  let creations;
+  const installForge = () => {
+    creations = new WorktreeCreations(ctx, { stateOf: () => state }, 'test', () => {});
+    const panel = {
+      creations, worktreeState: () => state,
+      home: { workingDirectory: { get: () => '/checkout' } },
+      missingFor: async () => { checked++; return healthy ? null : { path: '/checkout' }; },
+    };
+    ctx.on('agent/inbox/inserted', ({ agent, message }) => {
+      ForgePanelController.prototype.holdTurn.call(panel, agent, message);
+    });
+  };
+  if (first === 'forge') installForge();
+  const reading = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  t.after(() => release.resolve());
+  const binding = { sessionId, workspaceId: 'ws', worktreeId: 'wt', status: 'active' };
+  let bound = false;
+  const manager = {
+    bindSession: async () => { bound = true; return binding; },
+    listBindings: async () => bound ? [binding] : [{ ...binding, status: 'detached' }],
+    listWorktrees: async () => [{ workspaceId: 'ws', worktreeId: 'wt', absolutePath: '/checkout', status: 'active', health: 'ready' }],
+    resolveRuntimeCwd: async () => '/checkout',
+  };
+  ctx.provide('commands', { register() { return () => {}; } });
+  await ctx.plugin(async (inner) => registerWorktreeTools(inner, {
+    settings: {
+      read: async ({ kind }) => {
+        if (kind !== 'worktree') return { enabled: false, tools: [] };
+        reading.resolve();
+        await release.promise;
+        return { enabled: true, tools: ['clutch_list_models'] };
+      },
+      subscribe: () => () => {},
+    },
+    dsh: { getSession: async () => ({ sessionId, workspaceId: 'ws', cwd: '/checkout' }) },
+    manager, sessions: {}, samePhysicalPath: async (a, b) => a === b,
+    changed() {}, isDisposed: () => false,
+  }));
+  const { agent } = await ctx.agents.create({ sessionId, agentOptions: { provider: 'mock', model: 'model' }, meta: { cwd: '/project' } });
+  if (first === 'worktree') installForge();
+  const remote = createWorktreeRemoteProjection(manager, (id) => ctx.agents.get(id));
+  const followup = () => agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'held input' }] }));
+  if (hold === 'healthy fork') {
+    const coordinator = createWorktreeSessionForkCoordinator({
+      fork: async () => sessionId,
+      findBindings: async () => ({ bySessionId: new Map([['parent', { status: 'found', binding: { ...binding, sessionId: 'parent' } }]]) }),
+      bindSession: (input) => remote.bindSession(input),
+    });
+    t.after(() => coordinator.dispose());
+    const opened = coordinator.fork({ sessionId: 'parent' }).then((id) => {
+      assert.equal(id, sessionId);
+      followup();
+    });
+    await Promise.race([reading.promise, opened]);
+    await setImmediate();
+    assert.equal(checked, 0, 'the child cannot open before the binding RPC completes');
+    assert.equal(requests.length, 0);
+    release.resolve();
+    await opened;
+    await agent.whenIdle();
+    assert.equal(checked, 1);
+    assert.equal(requests.length, 1);
+    assert.deepEqual(requests[0].tools.map(({ name }) => name), ['clutch_list_models']);
+    return;
+  }
+  const refresh = pending ? remote.bindSession({ sessionId, workspaceId: 'ws', worktreeId: 'wt' }) : undefined;
+  if (pending) await Promise.race([reading.promise, refresh]);
+  if (hold === 'healthy relay') {
+    const sender = { session: { id: 'sender' } };
+    const relay = createAgentRelaySender({
+      getAgent: (id) => id === sessionId ? agent : sender,
+      resolveAgent: async () => agent,
+      observeSession: async () => ({ events: agent.session.snapshotEvents(), [Symbol.dispose]() {} }),
+    });
+    t.after(() => relay.dispose());
+    const message = {
+      sender, sessionId, mode: 'queue', requestId: 'clutch-worktree:pending',
+      content: [{ type: 'text', text: 'relay' }],
+    };
+    const cancelled = new globalThis.AbortController();
+    const attempt = relay.send(message, cancelled.signal);
+    await setImmediate();
+    cancelled.abort(new Error('sender stopped'));
+    await assert.rejects(attempt, /sender stopped/);
+    assert.equal(agent.inbox.nextTurn.length, 0);
+    const delivery = relay.send(message, new globalThis.AbortController().signal);
+    await setImmediate();
+    assert.equal(checked, 0, 'the relay waits before native inbox insertion');
+    assert.equal(requests.length, 0);
+    release.resolve();
+    assert.equal((await refresh).ok, true);
+    assert.equal((await delivery).accepted, true);
+    await agent.whenIdle();
+    assert.equal(checked, 1);
+    assert.equal(requests.length, 1);
+    assert.deepEqual(requests[0].tools.map(({ name }) => name), ['clutch_list_models']);
+    return;
+  }
+  if (hold === 'healthy external input') {
+    // A separate native producer can submit input without awaiting the binding RPC.
+    followup();
+    await setImmediate();
+    assert.equal(checked, 1);
+    assert.equal(creations.waitingOf(agent.session), null);
+    assert.deepEqual([...capture(agent).tools.keys()], [], 'no grant before authorization');
+    t.diagnostic(JSON.stringify({ first, checked, sentBeforeBinding: requests.length, tools: requests[0]?.tools ?? [] }));
+    release.resolve();
+    assert.equal((await refresh).ok, true);
+    await agent.whenIdle();
+    assert.equal(requests.length, 1, 'external messages are never replayed');
+    followup();
+    await agent.whenIdle();
+    assert.equal(requests.length, 2);
+    assert.deepEqual(requests[1].tools.map(({ name }) => name), ['clutch_list_models']);
+    return;
+  }
+  const listeners = () => ctx.events._hooks['agent/inbox/inserted']?.length ?? 0;
+  const before = listeners();
+  if (hold.includes('notice')) {
+    const notice = () => createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'unrelated notice' }] });
+    agent.inject(notice());
+    if (hold.startsWith('edited')) {
+      assert.equal(agent.inbox.replace(agent.inbox.nextStep[0].id, notice()), true);
+      assert.equal(agent.inbox.remove(agent.inbox.nextStep[0].id), true);
+    }
+    assert.equal(listeners(), before);
+  }
+  followup();
+  assert.equal(listeners(), before, 'the insertion listener is scoped to this delivery');
+  release.resolve();
+  if (pending) assert.equal((await refresh).ok, true);
+  await setImmediate();
+  assert.equal(checked, creating ? 0 : 1);
+  assert.equal(creations.waitingOf(agent.session), creating ? 'creation' : 'restoration');
+  assert.equal(requests.length, 0, 'no model call before the official hold releases');
+  assert.deepEqual([...capture(agent).tools.keys()], pending ? ['clutch_list_models'] : []);
+  if (creating) {
+    state.request = null;
+    creations.recheck(agent.session);
+  } else {
+    await creations.within(agent.session, async () => {});
+  }
+  await agent.whenIdle();
+  assert.equal(requests.length, 1, 'the original input is delivered exactly once');
+  assert.equal(creations.waitingOf(agent.session), null);
+  if (pending) assert.deepEqual(requests[0].tools.map(({ name }) => name), ['clutch_list_models']);
+});
+
+for (const mode of ['native', 'ptc']) for (const fork of [false, true])
+test(`rc.1 ${mode} admits ${fork ? 'a fork after remote binding' : 'Local after Workspace attachment'} on request one`, async (t) => {
+  if (!process.env.DSH_NATIVE_SOURCE) return t.skip('Set DSH_NATIVE_SOURCE to exercise current step admission.');
+  const { ctx, requests, capture, createUserMessage, SessionId, buildSessionHeader } = await loopFixture(t, mode);
+  const workspace = { id: 'ws', path: '/project', sessionIds: [] };
+  const dsh = new DshHostReadAdapter({
+    workspaceRegistry: { list: () => [workspace], get: () => workspace },
+    sessions: ctx.sessions, sessionPersistence: { list: async () => [] },
+    workingDirectory: { get: () => cwd },
+  });
+  const local = 'clutch_list_worktrees';
+  const managed = 'clutch_list_models';
+  const manual = 'clutch_list_sessions';
+  const bindingRead = Promise.withResolvers();
+  const resumeBinding = Promise.withResolvers();
+  const signal = new globalThis.AbortController().signal;
+  const bindings = [];
+  let cwd = '/project';
+  let command;
+  let notify;
+  let enabled = true;
+  let failBind = true;
+  let pause;
+  const manager = {
+    listBindings: async () => bindings.slice(),
+    listWorktrees: async () => [{ workspaceId: 'ws', worktreeId: 'wt', absolutePath: '/worktree', status: 'active', health: 'ready' }],
+    resolveRuntimeCwd: async () => cwd,
+    bindSession: async (input) => {
+      if (failBind) throw new Error('binding failed');
+      if (!bindings.length) bindings.push({ ...input, status: 'active' });
+      return bindings[0];
+    },
+  };
+  ctx.provide('commands', { register(value) { command = value; return () => {}; } });
+  await ctx.plugin(async (inner) => registerWorktreeTools(inner, {
+    dsh, manager, settings: {
+      read: async ({ kind }) => {
+        if (kind === 'general') return { enabled: true, tools: [manual, local] };
+        if (fork && kind === 'worktree') {
+          bindingRead.resolve();
+          await resumeBinding.promise;
+        }
+        if (kind === 'local' && pause) {
+          pause.entered.resolve();
+          await pause.release.promise;
+          return { enabled: true, tools: ['clutch_new_worktree'] };
+        }
+        await setImmediate();
+        return { enabled, tools: [kind === 'local' ? local : managed] };
+      },
+      subscribe(listener) { notify = listener; return () => {}; },
+    },
+    sessions: {}, samePhysicalPath: async (a, b) => a === b,
+    changed() {}, isDisposed: () => false,
+  }));
+  const sessionId = SessionId('late');
+  const agentOptions = { provider: 'mock', model: 'model' };
+  const meta = { cwd: '/project' };
+  const createFork = async () => {
+    const source = await ctx.sessionData.create(buildSessionHeader(SessionId('parent'), meta), {
+      seed: [{ type: 'turn/start', seq: 0, time: 0, data: { turn: 1 } },
+        { type: 'turn/end', seq: 1, time: 1, data: { turn: 1, reason: { kind: 'completed' } } }],
+    });
+    const child = await source.fork(sessionId, { at: 1 });
+    await source.close();
+    return ctx.agents.createFromData(child, { mode: 'create', agentOptions });
+  };
+  const { agent } = await (fork ? createFork() : ctx.agents.create({ sessionId, agentOptions, meta }));
+  const names = () => [...capture(agent).tools.keys()].sort();
+  assert.deepEqual(names(), [], 'cwd alone grants no Local tools');
+  workspace.sessionIds.push(sessionId);
+  const remote = createWorktreeRemoteProjection(manager, (id) => ctx.agents.get(id));
+  const input = { workspaceId: 'ws', worktreeId: 'wt', sessionId };
+  let binding;
+  if (fork) {
+    cwd = '/worktree';
+    await assert.rejects(remote.bindSession(input), /binding failed/);
+    assert.deepEqual(names(), []);
+    failBind = false;
+    binding = remote.bindSession(input);
+    await Promise.race([bindingRead.promise, binding]);
+    assert.deepEqual(names(), [], 'no tools before binding authorization finishes');
+  }
+  agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'first' }] }));
+  if (fork) {
+    await setImmediate();
+    assert.equal(requests.length, 0, 'first capture waits for the in-flight binding probe');
+    resumeBinding.resolve();
+    assert.equal((await binding).ok, true);
+  }
+  await agent.whenIdle();
+  assert.equal(requests.length, 1);
+  const expected = fork ? managed : local;
+  assert.deepEqual(names(), [expected]);
+  const first = requests[0];
+  if (mode === 'native') assert.deepEqual(first.tools.map(({ name }) => name), [expected]);
+  else {
+    assert.deepEqual(first.tools.map(({ name }) => name), ['run_code']);
+    const sdk = JSON.stringify(first);
+    assert.match(sdk, new RegExp('interface ToolArgsMap.*' + expected + ': .*interface ToolOutputMap.*' + expected + ': '));
+    assert.ok(!sdk.includes((fork ? local : managed) + ': '));
+  }
+  if (!fork) {
+    await command.handler({ agent, signal, rawInput: '' });
+    pause = { entered: Promise.withResolvers(), release: Promise.withResolvers() };
+    notify({ kind: 'local', workspaceId: 'ws' }, { enabled: true, tools: ['clutch_new_worktree'] });
+    await pause.entered.promise;
+    cwd = '/worktree';
+    failBind = false;
+    assert.equal((await remote.bindSession(input)).ok, true);
+    pause.release.resolve();
+    await setImmediate();
+  }
+  const retained = fork ? [managed] : [managed, manual, local].sort();
+  assert.deepEqual(names(), retained, 'explicit overlap survives, late Local grants are discarded');
+  enabled = false;
+  assert.equal((await remote.bindSession(input)).ok, true);
+  assert.deepEqual(names(), retained, 'same binding retry preserves active tools even after preferences turn off');
+});
+
+for (const mode of ['native', 'ptc']) for (const scope of ['local', 'worktree'])
+test(`current ${mode}/${scope} automatic probe failures preserve ordinary requests without granting tools`, async (t) => {
+  if (!process.env.DSH_NATIVE_SOURCE) return t.skip('Set DSH_NATIVE_SOURCE to exercise current step admission.');
+  const { ctx, requests, capture, createUserMessage, SessionId } = await loopFixture(t, mode);
   ctx.tools.register({
     name: 'ordinary_native_tool', description: 'Ordinary native tool',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
@@ -261,6 +556,9 @@ test(`current ${mode}/${scope} automatic probe failures preserve ordinary reques
   const denied = await create();
   confirmedDenial = providerError('SESSION_CWD_MISMATCH', 'Native directory identity rejected');
   await assert.rejects(sessionBound(denied, signal), (error) => error === confirmedDenial);
+  const refused = await create();
+  assert.deepEqual([...capture(refused).tools.keys()], ['ordinary_native_tool']);
+  assert.ok(capture(retained).tools.has('clutch_list_worktrees'));
   await owner.dispose();
   assert.deepEqual([...capture(retained).tools.keys()], ['ordinary_native_tool']);
 });

@@ -37,7 +37,7 @@ import { createWorktreeSessionCreation } from './session-creation.js';
 import { createWorktreeError } from '../contract/index.js';
 import type { WorktreeSessionCreationRequest, WorktreeSessionCreationResult } from '../contract/index.js';
 import type { WorktreeBaselineSyncRequest, WorktreeSessionDispatchResult } from '../contract/baseline-sync.js';
-import { createNativeWorktreeSessionDirectoryPort, createNativeTaskSessionPort } from './native-session.js';
+import { createNativeWorktreeSessionDirectoryPort, createNativeTaskSessionPort, type NativeContext } from './native-session.js';
 import { mountAgentTools } from './agent-tools.js';
 import { WorktreeToolChanges } from './worktree-tool-changes.js';
 import { WorkspaceCheckoutWatcher } from './checkout-head-watcher.js';
@@ -191,7 +191,8 @@ export class WorktreeRemoteService extends TypertRemoteService {
       () => () => this.manager.close(),
       'clutch-dsh-worktree: Host manager cleanup',
     );
-    this.remote = createWorktreeRemoteProjection(manager);
+    this.remote = createWorktreeRemoteProjection(manager, (id) =>
+      (ctx.get('agents') as NativeContext['agents'] | undefined)?.get(id));
   }
 
   // 这些方法保持为薄边界，生成的 Typert 描述符只看到 contract-safe 签名；错误归一化

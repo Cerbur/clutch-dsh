@@ -20,6 +20,8 @@ import { normalizeOptionalNulls, toolParameters } from './schema.js';
 import { DelegationControl } from './delegation.js';
 import { nullableToolParameters } from './wire-schema.js';
 import { isWorktreeProviderError } from '../provider/types.js';
+const authorizationDenied = (error: unknown) => error instanceof ToolAuthorizationError ||
+  (isWorktreeProviderError(error) && error.code === 'SESSION_CWD_MISMATCH');
 const jsonProjection = (value: unknown): Record<string, unknown> =>
   JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
 export { createWorktreeToolSessionPort } from './native-session.js';
@@ -35,9 +37,20 @@ export async function registerWorktreeTools(ctx: Context, options: Options): Pro
     scope?: WorktreeToolSettingsScope;
     generation: number;
     names: Set<string>;
-    add?: (names: readonly string[], parentSessionId?: string) => number;
+    explicit: Set<string>;
+    resetAutomatic?: () => void;
+    pending?: Promise<unknown>;
+    add?: (names: readonly string[], parentSessionId?: string, automatic?: boolean) => number;
     parentSessionId?: string;
     validators: Map<string, z.ZodType>;
+  };
+  const track = async (state: State, probe: Promise<unknown>) => {
+    state.pending = probe;
+    try {
+      await probe;
+    } finally {
+      if (state.pending === probe) state.pending = undefined;
+    }
   };
   const enabled = new Map<CallingAgent, State>();
   const delegation = new DelegationControl();
@@ -89,7 +102,7 @@ export async function registerWorktreeTools(ctx: Context, options: Options): Pro
       delegation.assertAlive(agent);
       return existing.add!(names, parentSessionId);
     }
-    const state = { generation: 0, names: new Set<string>(), validators: new Map<string, z.ZodType>(), parentSessionId } as State;
+    const state = { generation: 0, explicit: new Set<string>(), names: new Set<string>(), validators: new Map<string, z.ZodType>(), parentSessionId } as State;
     const fiber = agent.ctx.inject(['tools', 'systemPrompt'], (scoped) => {
       const scopeLifetime = new AbortController();
       scoped.effect(
@@ -184,7 +197,9 @@ export async function registerWorktreeTools(ctx: Context, options: Options): Pro
         () => state.names,
         () => state.parentSessionId,
       );
-      state.add = (requested, parent) => {
+      state.add = (requested, parent, automatic = false) => {
+        // Explicit grants include reporting and may overlap the Local selection.
+        if (offers && !automatic) for (const name of requested) state.explicit.add(name);
         const missing = requested.filter((name) => !state.names.has(name));
         if (!missing.length) return 0;
         transaction = [];
@@ -209,15 +224,22 @@ export async function registerWorktreeTools(ctx: Context, options: Options): Pro
         for (const register of Object.values(registrations)) register(context);
         registerReportResult(context);
         tools.include(offers);
-        scoped.effect(() => onSessionBound(agent, async (signal) => {
-          // A newly bound Session has never received input. Discard the
-          // provisional Local selection even when the next probe fails.
-          state.generation++;
-          state.scope = undefined;
-          state.names.clear();
+        state.resetAutomatic = () => {
+          state.names = new Set(state.explicit);
           publish();
-          await autoEnable(agent, signal);
-        }), 'clutch-dsh-worktree: refresh after initial binding');
+        };
+        scoped.effect(() => onSessionBound(agent, async (signal, target) => {
+          signal.throwIfAborted();
+          const current = state.scope;
+          const same = target && current?.kind === 'worktree' &&
+            current.workspaceId === target.workspaceId && current.worktreeId === target.worktreeId;
+          state.generation++;
+          if (!same) {
+            state.scope = target ? { kind: 'worktree', workspaceId: target.workspaceId, worktreeId: target.worktreeId } : undefined;
+            state.resetAutomatic!();
+          }
+          await track(state, autoEnable(agent, signal));
+        }, () => state.pending), 'clutch-dsh-worktree: refresh after binding');
       }
     });
     state.fiber = fiber;
@@ -252,7 +274,15 @@ export async function registerWorktreeTools(ctx: Context, options: Options): Pro
     } else {
       scope = { kind: 'local', workspaceId };
     }
-    if (state && state.generation === generation) state.scope = scope;
+    if (state) {
+      if (state.generation !== generation) return [];
+      const expected = state.scope;
+      if (expected?.kind === 'worktree' && (expected.workspaceId !== workspaceId ||
+        expected.worktreeId !== binding?.worktreeId)) return [];
+      // A concurrent read may observe the committed binding before its callback.
+      if (expected?.kind === 'local' && binding) state.resetAutomatic?.();
+      state.scope = scope;
+    }
     const selection = await options.settings.read(scope);
     if (!selection.enabled) return [];
     if (binding) {
@@ -261,8 +291,8 @@ export async function registerWorktreeTools(ctx: Context, options: Options): Pro
       );
       if (!record || !available(record)) return [];
     }
-    await authorize(agent.session.id, workspaceId, options, true);
-    return selection.tools;
+    const authorized = await authorize(agent.session.id, workspaceId, options, true);
+    return authorized === binding?.worktreeId ? selection.tools : [];
   };
   /** Probe before capture. A binding invalidates any pending Local probe. */
   const autoEnable = async (agent: CallingAgent, signal: AbortSignal): Promise<number> => {
@@ -285,14 +315,13 @@ export async function registerWorktreeTools(ctx: Context, options: Options): Pro
       assertAlive();
       // A confirmed authorization denial retains its existing fail-closed
       // contract; only failure to obtain probe data is optional.
-      if (error instanceof ToolAuthorizationError ||
-        (isWorktreeProviderError(error) && error.code === 'SESSION_CWD_MISMATCH')) throw error;
+      if (authorizationDenied(error)) throw error;
       return 0;
     }
     assertAlive();
     // Registration and explicit operations are outside the recovery boundary.
-    if (state && state.generation !== generation) return 0;
-    if (state?.add) return state.add(names);
+    if (state && (state.generation !== generation || enabled.get(agent) !== state)) return 0;
+    if (state?.add) return state.add(names, undefined, true);
     return names.length ? enable(agent, signal, names, undefined, true) : 0;
   };
   const freshAssembly = Symbol('clutch-worktree: fresh prompt assembly');
@@ -364,12 +393,63 @@ export async function registerWorktreeTools(ctx: Context, options: Options): Pro
   }
   if (stepAdmission) {
     const events = ctx as unknown as {
-      on(name: string, listener: (...args: never[]) => unknown, options: { global: true }): unknown;
+      on(name: string, listener: (...args: never[]) => unknown, options: { global: true }): () => void;
     };
+    type InputAgent = CallingAgent & {
+      runMaintenance(task: (signal: AbortSignal) => Promise<void>): Promise<void>;
+    };
+    const agents = ctx.get('agents') as { list?(): CallingAgent[]; get?(id: string): InputAgent | undefined } | undefined;
+    const probeAgent = async (agent: CallingAgent, signal: AbortSignal) => {
+      try {
+        await autoEnable(agent, signal);
+      } catch (error) {
+        signal.throwIfAborted();
+        if (!authorizationDenied(error)) throw error;
+        ctx.logger.warn('Worktree automatic selection denied for Session %s: %s', agent.session.id, error);
+      }
+    };
+    const waitForSelection = (agent: InputAgent, state: State) => {
+      try {
+        void agent.runMaintenance(async (signal) => {
+          if (!state.pending && !state.scope) await probeAgent(agent, signal);
+          while (state.pending) await state.pending;
+        }).catch((error) => {
+          if (!lifetime.signal.aborted && !options.isDisposed() && !delegation.isDisposed(agent))
+            ctx.logger.warn('Worktree input selection failed for Session %s: %s', agent.session.id, error);
+        });
+      } catch {
+        // Forge creation/restoration or an active turn already owns the driver.
+      }
+    };
+    // rc.1 commits the splice, emits each inserted message, then wakes the loop.
+    // Append a listener for this insertion only, after all installed inbox owners
+    // (including Forge enabled after us). Never claim maintenance at splice time.
+    type Splice = {
+      type: string;
+      data: { target: 'next-turn' | 'next-step'; removedCount?: number; inserted: readonly unknown[] };
+    };
+    events.on('session/event', (session: CallingAgent['session'], event: Splice) => {
+      if (!options.settings || event.type !== 'agent/inbox/spliced') return;
+      // next-step includes non-waking notices. Holding one would steal the
+      // slot from Forge when a real turn follows in the same synchronous call.
+      const { target, removedCount, inserted } = event.data;
+      if (target !== 'next-turn' || removedCount || inserted.length !== 1) return;
+      const agent = agents?.get?.(session.id);
+      if (!agent || agent.session !== session) return;
+      const state = enabled.get(agent);
+      if (!state || (state.scope && !state.pending)) return;
+      const remove = events.on('agent/inbox/inserted', (input: { agent: CallingAgent; message: unknown }) => {
+        if (input.agent !== agent || input.message !== inserted[0]) return;
+        remove();
+        if (enabled.get(agent) === state) waitForSelection(agent, state);
+      }, { global: true });
+      // A splice without a live notification must not leave a listener behind.
+      globalThis.queueMicrotask(remove);
+    }, { global: true });
     const prepareAgent = async (agent: CallingAgent, signal = lifetime.signal) => {
       try {
         await enable(agent, signal, [], undefined, true);
-        await autoEnable(agent, signal);
+        await probeAgent(agent, signal);
       } catch (error) {
         if (lifetime.signal.aborted || options.isDisposed() || delegation.isDisposed(agent)) return;
         signal.throwIfAborted();
@@ -385,7 +465,6 @@ export async function registerWorktreeTools(ctx: Context, options: Options): Pro
         options.onRegistrationError('agent/created', error);
       }
     }) as (...args: never[]) => unknown, { global: true });
-    const agents = ctx.get('agents') as { list?(): CallingAgent[] } | undefined;
     await Promise.all((agents?.list?.() ?? []).map((agent) => prepareAgent(agent)));
     // Current DSH owns declarations at the tool provider and freezes loop
     // requests. Its provider adapters own strict wire conversion. The legacy
@@ -468,7 +547,7 @@ export async function registerWorktreeTools(ctx: Context, options: Options): Pro
                 const current = state.scope;
                 if (!current || current.kind !== scope.kind || current.workspaceId !== scope.workspaceId ||
                   (scope.kind === 'worktree' && (current.kind !== 'worktree' || current.worktreeId !== scope.worktreeId))) continue;
-                void prepareSelection(agent);
+                void track(state, prepareSelection(agent));
               }
             }
             return;

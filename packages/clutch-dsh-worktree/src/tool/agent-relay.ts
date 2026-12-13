@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { pendingSessionTools } from '../host/session-tools.js';
 import { createUserMessage, freezeMessage } from '@deepseek-ai/dsh-llm';
 import type { UserMessage } from '@deepseek-ai/dsh-llm';
 import type { CallingAgent } from './types.js';
@@ -38,6 +39,22 @@ interface RelayObservation extends Disposable {
   readonly events: readonly { readonly type: string; readonly data: unknown }[];
 }
 
+// A cancelled sender must release its admission lane without cancelling the
+// recipient's binding or a concurrent preference refresh.
+async function waitForSelection(pending: Promise<unknown>, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  let abort!: () => void;
+  const cancelled = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+  });
+  try {
+    await Promise.race([pending, cancelled]);
+  } finally {
+    signal.removeEventListener('abort', abort);
+  }
+}
+
 /** Native inbox insertion/history own receipts. Only active admission lanes live in memory. */
 export function createAgentRelaySender(deps: {
   getAgent(id: string): RelayAgent | undefined;
@@ -66,7 +83,16 @@ export function createAgentRelaySender(deps: {
         const target = await deps.resolveAgent(input.sessionId);
         signal.throwIfAborted();
         if (target.session.id !== input.sessionId || !live(input.sender) || !live(target)) throw new Error('Agent relay sender or recipient is no longer live');
-        using observed = await deps.observeSession(input.sessionId, { signal });
+        // Re-read receipts if a binding started while observation was pending.
+        // Nothing asynchronous may intervene between that check and insertion.
+        let observation = await deps.observeSession(input.sessionId, { signal });
+        for (let pending = pendingSessionTools(target); pending; pending = pendingSessionTools(target)) {
+          observation[Symbol.dispose]();
+          await waitForSelection(pending, signal);
+          signal.throwIfAborted();
+          observation = await deps.observeSession(input.sessionId, { signal });
+        }
+        using observed = observation;
         signal.throwIfAborted();
         if (target.session.id !== input.sessionId || !live(input.sender) || !live(target)) throw new Error('Agent relay sender or recipient is no longer live');
         const message = agentRelayMessage(input);

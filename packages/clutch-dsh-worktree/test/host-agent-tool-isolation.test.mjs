@@ -33,7 +33,7 @@ async function until(read, accept) {
   assert.fail('Expected state did not arrive: ' + JSON.stringify(await read()));
 }
 
-for (const fault of ['import', 'pending', 'pending file', 'command', 'enable command', 'agent/created']) {
+for (const fault of ['import', 'pending', 'pending file', 'command', 'enable command', 'agent/created', 'denied existing', 'denied created']) {
   test('public Host isolates Agent tool failure: ' + fault, { timeout: 15000 }, async (t) => {
     const repo = await realpath(await mkdtemp(path.join(tmpdir(), 'worktree-tool-isolation-')));
     const home = path.join(repo, 'home');
@@ -58,14 +58,18 @@ for (const fault of ['import', 'pending', 'pending file', 'command', 'enable com
     agent.ctx = createScope(ctx, agent).ctx;
     const workspace = { id: 'ws', path: repo, sessionIds: [session.id] };
     ctx.provide('workspaceRegistry', { get: () => workspace, list: () => [workspace] });
-    ctx.provide('sessions', { get: () => session, list: () => [session] });
+    const denied = { session: { id: 'denied', header: { id: 'denied', cwd: repo } } };
+    denied.ctx = createScope(ctx, denied).ctx;
+    if (fault.startsWith('denied')) workspace.sessionIds.push(denied.session.id);
+    ctx.provide('sessions', { get: (id) => id === denied.session.id ? denied.session : session, list: () => [session] });
     ctx.provide('sessionPersistence', { list: async () => [] });
-    ctx.provide('workingDirectory', { get: () => repo });
+    ctx.provide('workingDirectory', { get: (live) => live === denied.session ? home : repo });
     ctx.provide('sessionQuery', {});
     ctx.provide('sessionController', {});
     let closing;
     let closed;
     ctx.provide('agents', { list: () => {
+      if (fault === 'denied existing') return [agent, denied];
       if (!closing) return [agent];
       const retiring = closing;
       closing = undefined;
@@ -73,7 +77,7 @@ for (const fault of ['import', 'pending', 'pending file', 'command', 'enable com
         closed = ctx.parallel(retiring.ctx, 'agent/disposed', { agent: retiring });
       });
       return [agent, retiring];
-    }, get: () => agent });
+    }, get: (id) => id === denied.session.id ? denied : agent });
     ctx.provide('llm', {});
     await ctx.plugin(Commands);
     const catalogs = new WeakMap();
@@ -140,6 +144,19 @@ for (const fault of ['import', 'pending', 'pending file', 'command', 'enable com
     const owner = await mount();
     let service = ctx.get('worktreeManager');
     const read = async () => (await service.getToolSettings({ scope: general })).value;
+    if (fault.startsWith('denied')) {
+      if (fault === 'denied created') await ctx.serial(denied.ctx, 'agent/created', { agent: denied, signal });
+      const status = (await service.getToolRuntime()).value;
+      assert.equal(status.runtime, 'ready', status.loadError);
+      assert.deepEqual(ctx.tools.getAll(denied), []);
+      assert.deepEqual(await modelNames(), ['clutch_list_worktrees']);
+      await assert.rejects(find().handler({ agent: denied, rawInput: '', signal }), /cwd does not match/);
+      assert.deepEqual(ctx.tools.getAll(denied), []);
+      assert.match((await find().handler({ agent, rawInput: '', signal })).text, /1 added/);
+      assert.deepEqual(await modelNames(), ['clutch_list_sessions', 'clutch_list_worktrees']);
+      await owner.dispose();
+      return;
+    }
     if (fault === 'agent/created') {
       assert.deepEqual(await modelNames(), ['clutch_list_worktrees']);
       await until(read, (value) => value.runtime === 'ready');

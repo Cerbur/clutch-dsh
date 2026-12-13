@@ -106,9 +106,19 @@ DSH 仍登记但根目录已消失的 Workspace 同样只降级读取：Worktree
 
 **DSH 0.3.0-rc.1 工具准入**。原生循环先同步捕获 ToolStep，随后组装提示词。
 插件为每个 Agent 建立独立的 AgentToolRegistry，先注册全部定义，再由 scoped.tools.include
-接入宿主选定的根。agent/created 及同步加载时的已有 Agent 都在首轮前读取一次权限选择，
-通过 set 仅对该 Agent 开放选中的工具。新建 Session 绑定后清除临时 Local 选择并使在途探测失效，
-按 Worktree 重新校验。保存新增选择只影响对应作用域，已有能力保留到 Agent 卸载。
+接入宿主选定的根。插件在 `agent/created` 及加载已有 Agent 时探测归属，通过 set 仅对该 Agent 开放已授权工具。
+rc.1 的创建和 fork 都在 Agent 创建后才附加 Workspace 成员关系。作用域尚未确定或刷新尚未完成时，
+插件仅在 `agent/inbox/spliced` 向 `next-turn` 新增单条消息时临时追加 `agent/inbox/inserted` 监听器。
+`next-step` 的插入事件无法区分主动 steer 与非唤醒通知，因此两者均不申请维护槽。替换、删除及批量插入也跳过。
+只匹配同一 Agent、Session 和本次插入的消息。已安装的 Forge 监听器先决定是否等待创建或恢复，
+即使 Forge 后启用也保有优先权。仅在维护槽空闲时才补查归属或等待在途刷新。监听器在本次投递后释放。
+fork 协调器等待绑定 RPC 返回后才交出子会话。Agent 转发在入队前等待目标 Agent 的在途选择并重读回执。
+rc.1 的维护槽独占，Forge 释放时直接唤醒循环，期间没有第二个可等待的准入事件。若外部生产者
+早于绑定 RPC 完成直接投递，健康 checkout 的检查可能先结束。此时沿用本步已捕获的工具，
+下一步再读取完成的授权。插件不改写 ToolStep、不重放输入、不替换原生方法。
+不从 cwd 推断归属，不改写收件箱。原生新建绑定及 Remote 补绑成功后使旧探测失效，
+按实际绑定重新校验，授权时的 Worktree 必须与读取偏好时一致。切换到 Worktree 仅撤下临时 Local 自动能力，
+显式授权和结果回报继续有效。重复绑定同一目标保留已启用能力。保存新增选择只影响对应作用域。
 原生声明、PTC SDK 与执行都受该选择约束。关闭偏好先于 Git 可用性读取。
 新图不递归 assemble、不替换 executor、不改写冻结请求；`nullableToolProviders`
 仅对旧图生效，当前图由原生 provider 负责 wire 转换。可选 null 归一化、参数约束、
@@ -981,9 +991,10 @@ and report registrations remain Agent-scoped; actual operations still run their 
 authorization and report-token checks, and failures do not become successful mutations.
 Cancellation, lifetime disposal and registration failures remain outside recovery.
 `ToolAuthorizationError` distinguishes confirmed identity/cwd denials from unavailable
-probe data without matching error-message strings; confirmed denials preserve the existing
-fail-closed assembly/admission contract. The Manager's structured `SESSION_CWD_MISMATCH`
-provider error also propagates unchanged. Detached/ambiguous preliminary candidates continue
+probe data without matching error-message strings. During startup, backfill and inbox discovery,
+this denial or a Manager `SESSION_CWD_MISMATCH` is logged for the affected Agent and grants
+nothing. Registration failures still retire the optional module. Explicit operations and
+legacy assembly propagate the denial unchanged. Detached/ambiguous preliminary candidates continue
 to be skipped as before. Recovery never creates report tokens or expands a failed selection.
 
 ### Task-scoped reporting and callback control (2026-10-10)

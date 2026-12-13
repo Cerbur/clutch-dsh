@@ -264,7 +264,15 @@ Sessions in that Workspace root; Worktree settings apply only to Sessions bound 
 Each configuration is stored separately. Selected tools are assembled before the first model request,
 including after an Agent restart; ordinary prompt presets also include delegation guidance and,
 in PTC mode, their SDK. DSH prepares the selection when the Agent starts or the plugin loads.
-A new binding replaces the provisional Local selection before the first request.
+If the Workspace attaches later, the first queued turn waits for the membership check.
+Notices and steering messages leave the next turn's creation and recovery checks in place.
+Forge takes priority when it needs to create or restore a checkout. The message stays queued
+until Forge releases it, even if automatic tools are off or the Worktree has left management.
+Worktree waits for binding before opening a fork or delivering an Agent message.
+If another client sends input before binding completes and Forge releases the turn first,
+the current step can only use already approved tools. The next step picks up newly approved tools.
+Binding a new or forked Session replaces provisional Local tools with the Worktree selection.
+Command and reporting grants survive this change. Retrying the same binding keeps active tools.
 Saving additional tools updates Agents in the affected scope. Disabled automatic selections
 do not trigger Git availability probes.
 These selections are independent of General:
@@ -275,8 +283,9 @@ preferences affects future injection.
 If automatic discovery cannot read plugin data or check availability, it adds no tools
 and ordinary native/PTC requests can continue. Previously enabled tools, including reporting,
 retain their Agent lifetime; their actual calls still enforce all data, identity, directory
-and report-authorization checks. Cancellation and confirmed identity/directory mismatches
-remain errors rather than being treated as optional discovery failures.
+and report-authorization checks. An identity or directory mismatch during automatic setup
+denies new tools for that Session alone. Other Sessions keep their tools and command.
+Explicit operations still report mismatches and cancellation.
 
 The Worktree entry in Settings uses the same branch icon as the sidebar.
 Both settings use a card with the main switch at the top. Turning it on reveals tool selections
