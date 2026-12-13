@@ -150,7 +150,10 @@ find Sessions, and send follow-up messages. For example:
 > Create a Worktree for the login fix, delegate the implementation and tests to its own Session,
 > and report the result here.
 
-Delegated Sessions receive result reporting by default; other tools need explicit activation.
+Delegated tasks inherit the current Session's model and reasoning effort. You can also ask
+for a different available model. If the selection is unavailable, no task Session is created.
+
+Delegated Sessions receive result reporting by default. Other tools need explicit activation.
 Reports return to the delegating Session. A stopped or interrupted Agent may not report, and
 an idle Session does not mean success. The **Agent steer** strip above the recipient's input
 shows delivery status, not task completion. Preferences affect future activation; tools already
@@ -184,9 +187,9 @@ Sessions and does not claim cleanup succeeded. Error history clears on page refr
 
 | Component | Requirement |
 | --- | --- |
-| DSH Host, Client, and workspace path utility | `>=0.2.2-rc.2` |
+| DSH Host, Client, and workspace path utility | `>=0.3.0-rc.1`, with Session Store and Session Status |
 | Git | `>=2.20.0`, available on `PATH`; creation needs a repository with an initial commit |
-| Node.js | `>=24.9.0` |
+| Node.js | `^24.22.3 \|\| >=26.13.1` |
 | Filesystem | Local Windows or macOS paths; network or special filesystems may not be supported |
 
 ## Behavior and limitations

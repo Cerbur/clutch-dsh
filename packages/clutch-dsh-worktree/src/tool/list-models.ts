@@ -52,9 +52,13 @@ export function registerListModels(context: ToolContext): void {
       return {
         current,
         default: catalog.default,
-        groups: catalog.groups.filter(
-          (group) => args.provider === undefined || group.id === args.provider,
-        ),
+        groups: catalog.groups
+          .filter((group) => args.provider === undefined || group.id === args.provider)
+          .map(({ id, name, models }) => ({
+            id, name,
+            // Native selectors also carry UI-only badges outside the tool schema.
+            models: models.map(({ id, name, description, reasoning }) => ({ id, name, description, reasoning })),
+          })),
         failures: catalog.failures.filter(
           (failure) => args.provider === undefined || failure.id === args.provider,
         ),

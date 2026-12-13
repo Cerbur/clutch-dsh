@@ -3,7 +3,7 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { URL } from 'node:url';
 import ts from 'typescript';
-import { SlotCore } from '@deepseek-ai/dsh-client-ui-slots';
+import { slots as nativeSlots } from './fixtures/client-modules.mjs';
 import * as stores from '@deepseek-ai/dsh-client-store';
 
 const source = await readFile(new URL('../src/client/view/workspace-directory-flow.ts', import.meta.url), 'utf8');
@@ -19,7 +19,7 @@ const nativeSlot = 'sidebar.workspaces.directoryFlow';
 const privateSlot = 'clutch.worktree.directoryFlow';
 
 function fixture(adopt = async () => {}) {
-  const slots = new SlotCore();
+  const slots = new nativeSlots.SlotCore();
   const root = slots.register({ name: 'root', children: {
     [nativeSlot]: { kind: 'single', scope: 'root' },
     [privateSlot]: { kind: 'single', scope: 'root' },

@@ -32,7 +32,7 @@ Session 后，待该 Session 不再为空白，再次新建会创建新的 Sessi
 手动绑定恢复同样遵循此规则。历史子目录 Worktree 中的新 Session 也能获取共享指令；
 离开绑定目录后仍会停止注入这些指令。
 
-新 Worktree 位于 `<repository-root>/.agents/worktrees/clutch/wt_<id>/`，属于 DSH 默认 Worktree 池。如果初始化在进入 checkout 前中断，空会话留在原 Workspace。解决提示中的问题后可再次点击 **+**。新 Session 仍归属原始 Workspace；接收任务输入前，由 DSH 记录执行目录和官方 Forge Worktree 事实。它们保留正常原生权限及用户的显式限制；子目录 Workspace 访问位于其目录之外的新 checkout 时，可能需要原生审批。专属子池有自己的忽略文件。如果共享父池由 Clutch 首次创建，Clutch 同时写入 Forge 默认的忽略规则，使同级 checkout 不会出现在源仓库的 Git 状态中。已有父池保留原有规则。
+新 Worktree 位于 `<repository-root>/.agents/worktrees/clutch/wt_<id>/`，属于 DSH 默认 Worktree 池。如果初始化在进入 checkout 前中断，空会话留在原 Workspace。解决提示中的问题后可再次点击 **+**。如果原生 Session Store 缺少所需记录函数，初始化会在进入 checkout、写入记录或绑定前明确报告能力缺失；包加载失败保留原始原因。新 Session 仍归属原始 Workspace；接收任务输入前，由 DSH 记录执行目录和官方 Forge Worktree 事实。它们保留正常原生权限及用户的显式限制；在 Workspace Write 模式下，DSH 会让沙箱根目录随工作目录切换，Session 头部仍保留原目录。专属子池有自己的忽略文件。如果共享父池由 Clutch 首次创建，Clutch 同时写入 Forge 默认的忽略规则，使同级 checkout 不会出现在源仓库的 Git 状态中。已有父池保留原有规则。
 
 每个 DSH profile 首次加载 Worktree 时，会将已安装的官方 Forge bundle 作为独立插件自动启用。卸载 Worktree 后，Forge 保持启用。新建的 Worktree Session 在**移出管理**或卸载本插件后仍保留原生 Worktree 记录；当前目录仍位于该 checkout 内时显示标签。官方 Forge 提供配置池内缺失 checkout 的恢复以及 **Continue in Project（回到项目继续）**。回到项目指向源 Git 根目录，并移除当前 Worktree 标签。官方 Forge 必须保持启用；它独立解释这些记录，不依赖本插件或其索引。
 
@@ -197,8 +197,7 @@ Git 配置无效等读取故障会显示错误并提供重试入口，原始 Git
 
 子目录机制升级后，已绑定且仍使用旧 Git 根目录 cwd 的 Session 可以继续使用，包括自动工具注入、
 会话发现、继续投递、结果回报，以及默认从自身 checkout 的 HEAD 创建 Worktree。原始 cwd 和历史保持不变；
-新的 Session 绑定仍必须匹配 checkout 内的 Workspace 工作目录。Git 文件预览对当前 Session
-cwd 内的文件使用相对地址。cwd 外的文件会提示使用 IDE 或仓库根目录的 Session；已绑定的旧
+新的 Session 绑定仍必须匹配 checkout 内的 Workspace 工作目录。Git 文件预览会固定到目标 Session 工作目录内选中的文件，切换工作目录后仍指向同一文件。cwd 外的文件会提示使用 IDE 或仓库根目录的 Session；已绑定的旧
 Git-root Session 保留原有预览范围。
 
 ### 启用 Agent Worktree 工具
@@ -218,14 +217,21 @@ Git-root Session 保留原有预览范围。
 开启 **自动注入 Worktree 工具**并选择能力。Local/Main 配置仅适用于此 Workspace 根目录中
 未绑定 Worktree 的会话；Worktree 配置仅适用于绑定到该 Worktree 的会话，各自独立保存。
 所选工具在首个模型请求组装前启用，Agent 重启后也按对应配置恢复；普通提示词 preset 同时包含委派指导，PTC 模式下也包含 SDK。
-当前 DSH 在每一步工具准入前解析自动选择，已打开会话的首个请求也会生效。
+Agent 启动或插件加载时会读取自动选择。若 Workspace 归属稍后才确定，首个排队的对话轮次会等待归属校验。
+通知和插入当前步骤的消息不会跳过下一轮的创建或恢复检查。
+若 Forge 需要创建或恢复 checkout，消息会留在队列中等待 Forge 放行，即使已关闭自动工具或已将 Worktree 移出管理。
+Worktree 会等待补绑完成再打开 fork 会话或投递 Agent 消息。若其他客户端在补绑完成前独立发送输入，
+且 Forge 先结束检查，当前步骤只能使用已获授权的工具。补绑完成后新增的工具从下一步生效。
+新建或 fork 的会话绑定后，Worktree 选择会替换临时 Local 自动工具，保留指令启用的工具和结果回报能力。
+重试同一绑定会保留已启用的工具。保存新增工具时会更新对应范围内的 Agent。
 关闭自动选择时，不触发 Git 可用性探测。
 此选择与通用设置独立：通用选择 1、2、3，自动注入选择 2、3、4 时，输入 `/cluworktree`
 只补齐能力 1。已经启用的工具保留到当前 Agent 结束；配置修改影响后续注入。
 
 自动探测若无法读取插件数据或检查可用性，不增加工具，普通 native/PTC 请求仍可继续。
 已有工具（含结果回报）保留到 Agent 结束；实际调用仍执行全部数据、身份、目录和回报授权校验。
-取消和已确认的身份或目录不匹配仍会报错，不会被当作可忽略的探测故障。
+自动启用时若确认身份或目录不匹配，仅拒绝为该会话新增工具，其他会话的工具和指令仍可用。
+显式操作遇到身份或目录不匹配、取消时仍会报错。
 
 设置中的 Worktree 入口与侧边栏使用相同的分支图标。
 两处设置均使用分组卡片，总开关位于顶部。开启后在分割线下展开工具选择与说明；
@@ -333,11 +339,14 @@ PTC 模式生成的 SDK 提供明确参数类型，包括回报必填的 `status
 这不会启用严格采样。不接受该字段的端点需单独配置适配器兼容行为。
 
 `model` 的结构是 `{ provider, model, reasoningEffort? }`。省略时继承调用 Session 的
-有效模型与推理强度，该默认路径无需查询模型列表。
+有效模型与推理强度，调用方无需先单独执行 `clutch_list_models`。
 用户指定其他模型或要求按任务选模型时，若已启用 `clutch_list_models`，先发现可用路由再显式传入所选对象。
 未知路由需查询或向用户确认，不猜测模型 id，也不回退到部署默认模型。
-模型或推理强度不可用时，在创建 Session 前失败。初始模型路由不会保存部署
-默认模型。当前 DSH 在首步前通过新 Session 的原生模型 owner 记录选择，
+Host 根据实时模型目录与 LLM 配置校验继承和显式指定的选择。
+Dashboard 合并与变基任务使用部署默认模型，执行相同校验。
+目录、所选提供商、模型或推理强度不可用时，任务在创建 Session 前停止，恢复可用性或修正选择后可重试。
+如果后续步骤失败且已返回 Session ID，应修复该 Session，避免重复派发。
+初始模型路由不改变部署默认模型。当前 DSH 在首步前通过新 Session 的原生模型 owner 记录选择，
 即使首个请求前重启也能恢复。旧 Host 在首个 request header 前仍使用运行时覆盖，
 这些旧 Host 若在首个请求前重启会丢失覆盖。原生 Session 模型切换优先。
 
@@ -441,6 +450,7 @@ localStorage；回到默认状态会删除对应标记。最多保留最近 10 �
 无效的 Session 标记数据会被忽略，不改变已保存的默认值；修正浏览器存储后仍会正常读取。
 浮窗最大宽度为 256px，使用磨砂玻璃底板与轻阴影，从右侧滑入，关闭时向右侧滑出；系统开启减少动态效果时禁用动画。
 关闭时立即停止读取与监听，退出动画只保留原有视觉内容。
+窄屏下打开导航抽屉时会暂时隐藏浮窗，关闭抽屉后按当前 Session 的偏好恢复，不抢焦点。
 打开 Dashboard 或右侧栏开始全屏滑入时，立即隐藏浮窗。即使在滑入动画中按 Escape，浮窗也不会抢走右侧栏焦点或写入当前 Session 的关闭标记。
 如果 Session 在遮挡期间首次挂载，浮窗不会启动 Workspace 读取、Git 监听或轮询。
 Dashboard 关闭时，浮窗会等全屏右侧栏滑出后按当前 Session 的偏好恢复；启用减少动态效果、跳过滑出动画时立即恢复。当前焦点保持原位，之前手动关闭的浮窗保持关闭。
@@ -723,10 +733,10 @@ Worktree 设置采用 DSH 原生 Tab、状态标签和紧凑按钮。说明文�
 
 | 组件            | 要求                                                                                                                                        |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| DSH Client      | `>=0.2.2-rc.2`，需要 Session/Workspace Controller 和 Client Store                                                                           |
-| DSH Host        | `>=0.2.2-rc.2`，需要 Typert Gateway `/api` connection 和 subprocess capability                                                              |
+| DSH Client      | `>=0.3.0-rc.1`，需要 Session/Workspace Controller 和 Client Store                                                                           |
+| DSH Host        | `>=0.3.0-rc.1`，需要 Typert Gateway `/api` connection 和 subprocess capability                                                              |
 | Git             | `>=2.20.0`，必须已安装且可在 `PATH` 中使用                                                                                                  |
-| Node.js         | `>=24.9.0`，与最低支持的 DSH 版本一致 |
+| Node.js         | `^24.22.3 \|\| >=26.13.1`，与最低支持的 DSH 版本一致 |
 | Host filesystem | 支持使用普通 Windows 和 macOS 本地路径保存 sidecar 与 Git Worktree 数据；网络、特殊或别名路径较多的文件系统可能不支持持久化同步或身份校验。 |
 
 ## 行为与限制

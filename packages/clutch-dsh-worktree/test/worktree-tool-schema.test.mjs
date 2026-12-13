@@ -5,7 +5,7 @@ import {
   assertSupportedJsonSchema,
   validateJsonSchemaValue,
 } from '@deepseek-ai/dsh-tools';
-import { jsonSchemaToTs } from '@deepseek-ai/dsh-tool-executor-ptc';
+import { jsonSchemaToTs } from '@deepseek-ai/dsh-tool-registry-ptc';
 import { maxUtf16 } from '../lib/tool/inputs.js';
 import { toolParameters } from '../lib/tool/schema.js';
 

@@ -1,3 +1,4 @@
+import { sessionBound } from './session-tools.js';
 import {
   WORKTREE_ERROR_CODES,
   createWorktreeError,
@@ -54,6 +55,7 @@ export async function project<Value>(operation: () => Promise<Value>): Promise<W
  */
 export function createWorktreeRemoteProjection(
   manager: WorktreeManager,
+  liveAgent?: (sessionId: string) => { session: { id: string } } | undefined,
 ): WorktreeRemoteManager {
   return {
     readWorkspaceNavigation: (input) => project(() => {
@@ -110,6 +112,12 @@ export function createWorktreeRemoteProjection(
       }),
     insertWorktreeBefore: (input) => project(() => manager.insertWorktreeBefore(input)),
     listBindings: (input) => project(() => manager.listBindings(input)),
-    bindSession: (input) => project(() => manager.bindSession(input)),
+    bindSession: (input) => project(async () => {
+      const binding = await manager.bindSession(input);
+      const agent = liveAgent?.(binding.sessionId);
+      if (agent?.session.id === binding.sessionId)
+        await sessionBound(agent, new AbortController().signal, binding);
+      return binding;
+    }),
   };
 }

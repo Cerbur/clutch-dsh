@@ -10,12 +10,16 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL, URL } from 'node:url';
 import { Context } from '@deepseek-ai/cordis';
 import Commands from '@deepseek-ai/dsh-commands';
+import Data from '@deepseek-ai/dsh-session-data-persisted';
+import { AgentToolRegistry, NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline';
 import Tools from '@deepseek-ai/dsh-tools';
 import { WorktreeToolSettings } from '../lib/host/tool-settings.js';
 
 const requireTools = createRequire(import.meta.resolve('@deepseek-ai/dsh-tools'));
-const { createScope } = await import(pathToFileURL(requireTools.resolve('@deepseek-ai/dsh-scope')).href);
+const { createScope, scopeOf } = await import(pathToFileURL(requireTools.resolve('@deepseek-ai/dsh-scope')).href);
 const { default: Prompt } = await import(pathToFileURL(requireTools.resolve('@deepseek-ai/dsh-system-prompt')).href);
+const requirePrompt = createRequire(requireTools.resolve('@deepseek-ai/dsh-system-prompt'));
+const { default: Projections } = await import(pathToFileURL(requirePrompt.resolve('@deepseek-ai/dsh-session-projection')).href);
 const signal = new globalThis.AbortController().signal;
 const general = { kind: 'general' };
 const selection = { enabled: true, tools: ['clutch_list_sessions'] };
@@ -29,7 +33,7 @@ async function until(read, accept) {
   assert.fail('Expected state did not arrive: ' + JSON.stringify(await read()));
 }
 
-for (const fault of ['import', 'pending', 'pending file', 'command', 'enable command', 'agent/created']) {
+for (const fault of ['import', 'pending', 'pending file', 'command', 'enable command', 'agent/created', 'denied existing', 'denied created']) {
   test('public Host isolates Agent tool failure: ' + fault, { timeout: 15000 }, async (t) => {
     const repo = await realpath(await mkdtemp(path.join(tmpdir(), 'worktree-tool-isolation-')));
     const home = path.join(repo, 'home');
@@ -44,21 +48,28 @@ for (const fault of ['import', 'pending', 'pending file', 'command', 'enable com
 
     const ctx = new Context();
     t.after(() => ctx.fiber.dispose());
+    await ctx.plugin(Data);
+    await ctx.plugin(Projections);
     await ctx.plugin(Prompt, {});
     await ctx.plugin(Tools, {});
+    ctx.tools.setRoot(new NativeToolRegistry());
     const session = { id: 'existing', header: { id: 'existing', cwd: repo } };
     const agent = { session };
     agent.ctx = createScope(ctx, agent).ctx;
     const workspace = { id: 'ws', path: repo, sessionIds: [session.id] };
     ctx.provide('workspaceRegistry', { get: () => workspace, list: () => [workspace] });
-    ctx.provide('sessions', { get: () => session, list: () => [session] });
+    const denied = { session: { id: 'denied', header: { id: 'denied', cwd: repo } } };
+    denied.ctx = createScope(ctx, denied).ctx;
+    if (fault.startsWith('denied')) workspace.sessionIds.push(denied.session.id);
+    ctx.provide('sessions', { get: (id) => id === denied.session.id ? denied.session : session, list: () => [session] });
     ctx.provide('sessionPersistence', { list: async () => [] });
-    ctx.provide('workingDirectory', { get: () => repo });
+    ctx.provide('workingDirectory', { get: (live) => live === denied.session ? home : repo });
     ctx.provide('sessionQuery', {});
     ctx.provide('sessionController', {});
     let closing;
     let closed;
     ctx.provide('agents', { list: () => {
+      if (fault === 'denied existing') return [agent, denied];
       if (!closing) return [agent];
       const retiring = closing;
       closing = undefined;
@@ -66,14 +77,22 @@ for (const fault of ['import', 'pending', 'pending file', 'command', 'enable com
         closed = ctx.parallel(retiring.ctx, 'agent/disposed', { agent: retiring });
       });
       return [agent, retiring];
-    }, get: () => agent });
+    }, get: (id) => id === denied.session.id ? denied : agent });
     ctx.provide('llm', {});
     await ctx.plugin(Commands);
-    const registered = () => ctx.tools.view(agent).knownNames.size;
-    const modelNames = async () => {
-      const set = await ctx.tools.resolve({ agent, signal });
-      try { return [...set.view(agent).keys()].sort(); } finally { set.dispose(); }
-    };
+    const catalogs = new WeakMap();
+    const include = Tools.prototype.include;
+    t.mock.method(Tools.prototype, 'include', function (source) {
+      const dispose = include.call(this, source);
+      if (source instanceof AgentToolRegistry) {
+        const target = scopeOf(this.ctx);
+        catalogs.set(target, source);
+        this.ctx.effect(() => () => catalogs.delete(target));
+      }
+      return dispose;
+    });
+    const registered = () => catalogs.get(agent)?.getAll().length ?? 0;
+    const modelNames = async () => ctx.tools.getAll(agent).map((tool) => tool.name).sort();
     const find = () => ctx.commands.find(agent, 'cluworktree');
     let registrations = 0;
     let inject = true;
@@ -125,6 +144,19 @@ for (const fault of ['import', 'pending', 'pending file', 'command', 'enable com
     const owner = await mount();
     let service = ctx.get('worktreeManager');
     const read = async () => (await service.getToolSettings({ scope: general })).value;
+    if (fault.startsWith('denied')) {
+      if (fault === 'denied created') await ctx.serial(denied.ctx, 'agent/created', { agent: denied, signal });
+      const status = (await service.getToolRuntime()).value;
+      assert.equal(status.runtime, 'ready', status.loadError);
+      assert.deepEqual(ctx.tools.getAll(denied), []);
+      assert.deepEqual(await modelNames(), ['clutch_list_worktrees']);
+      await assert.rejects(find().handler({ agent: denied, rawInput: '', signal }), /cwd does not match/);
+      assert.deepEqual(ctx.tools.getAll(denied), []);
+      assert.match((await find().handler({ agent, rawInput: '', signal })).text, /1 added/);
+      assert.deepEqual(await modelNames(), ['clutch_list_sessions', 'clutch_list_worktrees']);
+      await owner.dispose();
+      return;
+    }
     if (fault === 'agent/created') {
       assert.deepEqual(await modelNames(), ['clutch_list_worktrees']);
       await until(read, (value) => value.runtime === 'ready');
@@ -143,8 +175,8 @@ for (const fault of ['import', 'pending', 'pending file', 'command', 'enable com
       await ctx.serial(fresh.ctx, 'agent/created', { agent: fresh, signal });
       listener();
       assert.equal(continued, true, 'later native creation listeners still run');
-      assert.deepEqual([...ctx.tools.view(fresh).knownNames], [foreignName]);
-      assert.match((await service.getToolRuntime()).value.loadError, /agent\/created.*already registered/);
+      assert.deepEqual(ctx.tools.getAll(fresh).map((tool) => tool.name), [foreignName]);
+      assert.match((await service.getToolRuntime()).value.loadError, /agent\/created.*several definitions/);
     }
     if (pendingImport) await entered.promise;
     else if (fault === 'enable command') {
@@ -154,7 +186,7 @@ for (const fault of ['import', 'pending', 'pending file', 'command', 'enable com
     }
     if (!pendingImport) {
       const failure = await until(read, (value) => value.runtime === 'failed');
-      assert.match(failure.loadError, fault === 'agent/created' ? /agent\/created.*already registered/
+      assert.match(failure.loadError, fault === 'agent/created' ? /agent\/created.*several definitions/
         : fault === 'import' ? /import.*injected module/ : /cluworktree.*after command insertion/);
       assert.equal(failure.enabled, true);
       assert.deepEqual(failure.tools, selection.tools);
@@ -186,7 +218,7 @@ for (const fault of ['import', 'pending', 'pending file', 'command', 'enable com
     const reloaded = await mount();
     assert.deepEqual(await modelNames(), ['clutch_list_worktrees'], 'first native admission immediately after Host mount');
     await closed;
-    assert.equal(ctx.tools.view(retiring).knownNames.size, 0, 'a retired Agent keeps no registrations');
+    assert.equal(ctx.tools.getAll(retiring).length, 0, 'a retired Agent keeps no registrations');
     service = ctx.get('worktreeManager');
     await until(read, (value) => value.runtime === 'ready');
     pending.resolve();

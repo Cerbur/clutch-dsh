@@ -1,5 +1,25 @@
 # @cerbur/clutch-dsh-worktree Release Log
 
+## 0.1.46 — 2026-12-14
+
+### 中文
+
+#### 修复
+
+- 适配 DSH 拆分后的 Session Store 与会话状态服务，最低支持版本调整为 DSH 0.3.0-rc.1。
+- Worktree 工具准入与 Session 绑定及 Forge 启用保持协调，避免会话切换或首次启用时工具不可用。
+- 任务派发使用宿主当前可用的模型列表，避免模型选择与宿主状态不一致。
+- 修复原生文件预览的兼容性问题。
+
+### English
+
+#### Fixed
+
+- Adapt to DSH’s split Session Store and session status services, with DSH 0.3.0-rc.1 as the minimum supported version.
+- Coordinate Worktree tool admission with Session binding and Forge activation so tools remain available during session switches and first-time activation.
+- Use the host’s current model catalog for task dispatch to keep model selection consistent with the host.
+- Fix compatibility with native file previews.
+
 ## 0.1.45 — 2026-12-06
 
 ### 中文

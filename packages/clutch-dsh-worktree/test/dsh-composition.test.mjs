@@ -86,6 +86,7 @@ test('publishes the generated Host and Client Remote contribution entries', () =
       '@deepseek-ai/dsh-client-ui-layout',
       '@deepseek-ai/dsh-client-ui-renderer',
       '@deepseek-ai/dsh-client-ui-session',
+      '@deepseek-ai/dsh-client-ui-session-status',
       '@deepseek-ai/dsh-client-ui-settings',
       '@deepseek-ai/dsh-client-ui-sidebar',
       '@deepseek-ai/dsh-client-ui-workspace',
@@ -94,24 +95,24 @@ test('publishes the generated Host and Client Remote contribution entries', () =
   });
 });
 
-test('requires the DSH 0.2.2 prerelease graph and rejects earlier hosts', () => {
-  const floor = '>=0.2.2-rc.2';
+test('requires the DSH 0.3.0 prerelease graph and rejects earlier hosts', () => {
+  const floor = '>=0.3.0-rc.1';
   assert.equal(packageManifest.dependencies['@deepseek-ai/dsh-util-workspace-path'], floor);
   for (const section of ['dependencies', 'peerDependencies', 'devDependencies', 'optionalDependencies']) {
     const entries = Object.entries(packageManifest[section] ?? {}).filter(([name]) => /^@deepseek-ai\/dsh(?:-|$)/u.test(name));
     if (section !== 'optionalDependencies') assert.ok(entries.length > 0, section);
     for (const [name, range] of entries) {
       assert.equal(range, floor, `${section}.${name}`);
-      for (const version of ['0.2.2-rc.2', '0.2.2-rc.5'])
+      for (const version of ['0.3.0-rc.1', '0.3.0-rc.2', '0.3.0'])
         assert.ok(semver.satisfies(version, range, { includePrerelease: true }), name);
-      for (const older of ['0.2.0-rc.1', '0.2.1-rc.1', '0.2.1', '0.2.2-rc.0', '0.2.2-rc.1'])
+      for (const older of ['0.2.0-rc.1', '0.2.1-rc.1', '0.2.1', '0.2.2-rc.0', '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.5', '0.2.3-alpha.4', '0.3.0-rc.0'])
         assert.equal(semver.satisfies(older, range, { includePrerelease: true }), false, name);
     }
   }
-  assert.equal(packageManifest.peerDependencies['@deepseek-ai/cordis'], '^4.1.0');
-  assert.equal(semver.satisfies('4.1.0', packageManifest.peerDependencies['@deepseek-ai/cordis']), true);
+  assert.equal(packageManifest.peerDependencies['@deepseek-ai/cordis'], '^4.2.0');
+  assert.equal(semver.satisfies('4.2.0', packageManifest.peerDependencies['@deepseek-ai/cordis']), true);
   assert.equal(semver.satisfies('4.0.4', packageManifest.peerDependencies['@deepseek-ai/cordis']), false);
-  assert.equal(packageManifest.devDependencies['@deepseek-ai/cordis'], '4.1.0');
+  assert.equal(packageManifest.devDependencies['@deepseek-ai/cordis'], '4.2.0');
   assert.equal(packageManifest.peerDependencies['@deepseek-ai/dsh-client-runtime'], undefined);
   assert.equal(packageManifest.devDependencies['@deepseek-ai/dsh-client-runtime'], undefined);
   assert.doesNotMatch(JSON.stringify(packageManifest), /0\.1\.0-rc\.8/);
@@ -122,11 +123,11 @@ test('requires the DSH 0.2.2 prerelease graph and rejects earlier hosts', () => 
 test('depends on and injects the DSH locale service', () => {
   assert.equal(
     packageManifest.peerDependencies['@deepseek-ai/dsh-client-locale'],
-    '>=0.2.2-rc.2',
+    '>=0.3.0-rc.1',
   );
   assert.equal(
     packageManifest.devDependencies['@deepseek-ai/dsh-client-locale'],
-    '>=0.2.2-rc.2',
+    '>=0.3.0-rc.1',
   );
   assert.ok(packageManifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-locale'));
   assert.equal(packageManifest.dependencies['@deepseek-ai/dsh-subprocess-local'], undefined);
@@ -220,7 +221,7 @@ test('loads the package and calls its Host Remote through the real DSH compositi
   const { default: TypertRegistry } = await import('@deepseek-ai/dsh-typert-registry');
   const { default: TypertGatewayService } = await import('@deepseek-ai/dsh-api-gateway');
   const { default: RemoteAccessService } = await import('@deepseek-ai/dsh-api-remote-access');
-  const { HostConnectionService, Peer } = await import('@deepseek-ai/dsh-client-connection');
+  const connection = await import('@deepseek-ai/dsh-client-connection');
   const typertLoader = await import('@deepseek-ai/dsh-typert-loader');
   const workspace = {
     id: 'ws_example',
@@ -248,7 +249,7 @@ test('loads the package and calls its Host Remote through the real DSH compositi
     await host.plugin(TypertRegistry);
     await host.plugin(RemoteAccessService);
     await host.plugin(Loader);
-    await host.plugin(HostConnectionService, []);
+    await host.plugin(connection);
     const packageRequire = createRequire(host.baseUrl);
     host.loader.internal = {
       version: 'v2',
@@ -267,7 +268,7 @@ test('loads the package and calls its Host Remote through the real DSH compositi
     await host.plugin(typertLoader);
 
     const sharedHandler = host.connection.createSharedFetchHandler('/api');
-    const peer = new Peer(host, { principal: { kind: 'owner' } });
+    const peer = new connection.Peer(host, { principal: { kind: 'owner' } });
     const fetchHandler = { fetch: (request) => sharedHandler.fetch(request, peer) };
     const response = await fetchHandler.fetch(
       new globalThis.Request('http://localhost/api/worktreeManager/listWorktrees', {

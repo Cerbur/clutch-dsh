@@ -1,6 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import { samePhysicalPath } from '../provider/path-identity.js';
 import type { RelayAgent } from '../tool/agent-relay.js';
+import { sessionBound } from './session-tools.js';
 import { initializeForgeSession, type ForgeAgent } from './forge-session.js';
 import type { ToolModel, ToolSessionEvent, WorktreeToolSessionPort } from '../tool/native-session.js';
 
@@ -22,7 +23,6 @@ export interface NativeSessionController {
   create(input: { cwd?: string; workspaceId?: string }): Promise<{ sessionId: string }>;
   prompt: WorktreeToolSessionPort['prompt'];
   rename: WorktreeToolSessionPort['rename'];
-  modelCatalog: WorktreeToolSessionPort['modelCatalog'];
   resolveAgent(id: string): Promise<{ agent: NativeAgent } | { error: Error }>;
 }
 
@@ -84,6 +84,7 @@ export function createNativeWorktreeSessionDirectoryPort(ctx: Context, forge?: F
           await forge?.assertReady(control);
           control.throwIfAborted();
           await bind();
+          await sessionBound(result.agent, control, record);
         }, () => { entryStarted = true; });
       } catch (error) {
         if (entryStarted) throw error;
@@ -127,6 +128,14 @@ export type NativeTaskSessionPort = Pick<WorktreeToolSessionPort,
 export function createNativeTaskSessionPort(ctx: Context, forge?: ForgeSessionGate): NativeTaskSessionPort {
   const native = ctx as unknown as NativeContext;
   const controller = ctx.get('sessionController') as NativeSessionController;
+  // The settings plugin owns this optional service in rc.1. Resolve it at
+  // call time so late mounts and reloads do not retire unrelated Agent tools.
+  const modelCatalog = async () => {
+    const models = ctx.get('modelController') as { catalog: WorktreeToolSessionPort['modelCatalog'] } | undefined;
+    if (typeof models?.catalog !== 'function')
+      throw new Error('DSH model catalog is unavailable; check the settings controller');
+    return models.catalog();
+  };
   const hooks = new Map<string, () => void>();
   ctx.effect(() => () => {
     for (const dispose of hooks.values()) dispose();
@@ -136,10 +145,13 @@ export function createNativeTaskSessionPort(ctx: Context, forge?: ForgeSessionGa
     ...createNativeWorktreeSessionDirectoryPort(ctx, forge),
     prompt: (input, signal) => controller.prompt(input, signal),
     rename: (input) => controller.rename(input),
-    modelCatalog: () => controller.modelCatalog(),
+    modelCatalog,
     validateModel: async (model, signal) => {
       signal.throwIfAborted();
-      const catalog = await controller.modelCatalog();
+      const catalog = await modelCatalog();
+      signal.throwIfAborted();
+      const failure = catalog.failures.find((item) => item.id === model.provider);
+      if (failure) throw new Error(`Requested model provider ${failure.id} is unavailable: ${failure.message}`);
       const entry = catalog.groups
         .find((group) => group.id === model.provider)
         ?.models.find((item) => item.id === model.model);

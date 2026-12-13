@@ -51,6 +51,7 @@ async function fixture(t) {
         return { ...model };
       },
     });
+    inner.provide('modelController', { catalog: async () => catalog });
     inner.provide('sessionController', {
       create: async ({ cwd }) => {
         calls.push(['create', cwd]);
@@ -65,7 +66,6 @@ async function fixture(t) {
         return value;
       },
       selectModel: () => assert.fail('Delegation must not call selectModel or save the default'),
-      modelCatalog: async () => catalog,
       resolveAgent: async (id) => {
         calls.push(['resolve', id]);
         return { agent: live.get(id) };

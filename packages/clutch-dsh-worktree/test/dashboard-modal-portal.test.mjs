@@ -8,6 +8,8 @@ import * as jsx from 'react/jsx-runtime';
 import * as ReactDOM from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import ts from 'typescript';
+import { clientModule } from './fixtures/client-modules.mjs';
+import * as store from '@deepseek-ai/dsh-client-store';
 import { en } from '../lib/client/locales.js';
 import * as selection from '../lib/client/dashboard/dashboard-selection.js';
 import * as acquisition from '../lib/client/dashboard/worktree-acquisition-facts.js';
@@ -21,30 +23,23 @@ const batchCompiled = ts.transpileModule(await readFile(new URL('../src/client/d
   compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
 }).outputText;
 
-// Execute the installed native Modal and its real keyboard/focus helpers unchanged.
-// CSS and unrelated primitive exports need no browser bundler for this regression.
-const primitives = await readFile(new URL(import.meta.resolve('@deepseek-ai/dsh-client-ui-primitives')), 'utf8');
-const parsed = ts.createSourceFile('primitives.js', primitives, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-const declarations = new Map();
-for (const statement of parsed.statements) {
-  if (ts.isFunctionDeclaration(statement) && statement.name) declarations.set(statement.name.text, statement.getText(parsed));
-  if (ts.isVariableStatement(statement)) for (const declaration of statement.declarationList.declarations) {
-    if (ts.isIdentifier(declaration.name)) declarations.set(declaration.name.text, `const ${declaration.getText(parsed)};`);
+const { act } = React;
+async function loadNativeModal() {
+  const { window } = new JSDOM('<!doctype html>');
+  const previous = globalThis.document;
+  try {
+    globalThis.document = window.document;
+    const { Modal } = await clientModule('@deepseek-ai/dsh-client-ui-primitives/client', {
+      react: React, 'react/jsx-runtime': jsx, 'react-dom': ReactDOM, '@deepseek-ai/dsh-client-store': store,
+    });
+    return Modal;
+  } finally {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+    window.close();
   }
 }
-const { act } = React;
-const names = ['releases', 'navigationKeys', 'layers', 'focusable', 'observeComposition', 'focusWithoutRing', 'useModalLayer', 'Modal'];
-for (const name of names) assert.ok(declarations.has(name), 'native Modal declaration: ' + name);
-const nativeModal = new Function('React', 'ReactDOM', 'jsxRuntime', `
-  const { useRef, useLayoutEffect } = React;
-  const { createPortal } = ReactDOM;
-  const { jsx, jsxs, Fragment } = jsxRuntime;
-  ${[...new Set(declarations.get('Modal').match(/\bcss\$\d+\b/g))].map((name) => `const ${name} = {};`).join('\n')}
-  const clsx = (...values) => values.filter(Boolean).join(' ');
-  const IconCloseOutlineRegular = () => null;
-  ${names.map((name) => declarations.get(name)).join('\n')}
-  return Modal;
-`)(React, ReactDOM, jsx);
+const nativeModal = await loadNativeModal();
 
 function dashboard() {
   const exports = {};

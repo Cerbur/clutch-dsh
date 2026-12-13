@@ -41,6 +41,7 @@ try {
   });
   assert.ok(Math.abs(centers.button - centers.arrow) <= 2, JSON.stringify(centers));
   assert.equal(await marker(), 'shown');
+  assert.equal(await page.locator('[data-worktree-popover]').count(), 0, 'the Session panel must not overlap the navigation drawer');
   const entry = page.locator('[data-worktree-view-switch="header"]');
   await entry.click({ trial: true });
   const options = page.getByRole('button', { name: 'View options', exact: true });

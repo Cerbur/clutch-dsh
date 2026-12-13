@@ -104,12 +104,22 @@ DSH 仍登记但根目录已消失的 Workspace 同样只降级读取：Worktree
 
 核心 Host 在独立的 Cordis 注入作用域中装配原生 Session 目录端口，以及需要 llm 的 Dashboard 基线派发端口。Agent 工具在所需服务就绪后通过动态 import 加载，由单独的子作用域拥有命令、监听器、偏好订阅及已有 Agent 上的注册。导入或注册失败时回收该作用域，设置读取会同时返回内存中的诊断和磁盘偏好。卸载期间结束的导入不能重新注册。
 
-**2026-11-06 当前 DSH 接缝：** 以 `tools.resolve` 检测逐步工具准入能力。
-新图在 `agent/created` 注册 Agent-scoped 条件工具，插件重载时也覆盖已存在的 Agent；
-注册阶段不依赖尚未建立的 Workspace 归属或 Worktree binding。每轮 `when` 通过
-同一 activation 对象共享一次偏好/身份解析，只更新运行时启用集合，不修改注册目录。
-因此原生 toolSet、native declarations、PTC SDK 与指导在首轮同步可用；未启用工具
-不能执行，已启用工具仍保留至 Agent 结束。关闭偏好先于 Git 可用性读取。
+**DSH 0.3.0-rc.1 工具准入**。原生循环先同步捕获 ToolStep，随后组装提示词。
+插件为每个 Agent 建立独立的 AgentToolRegistry，先注册全部定义，再由 scoped.tools.include
+接入宿主选定的根。插件在 `agent/created` 及加载已有 Agent 时探测归属，通过 set 仅对该 Agent 开放已授权工具。
+rc.1 的创建和 fork 都在 Agent 创建后才附加 Workspace 成员关系。作用域尚未确定或刷新尚未完成时，
+插件仅在 `agent/inbox/spliced` 向 `next-turn` 新增单条消息时临时追加 `agent/inbox/inserted` 监听器。
+`next-step` 的插入事件无法区分主动 steer 与非唤醒通知，因此两者均不申请维护槽。替换、删除及批量插入也跳过。
+只匹配同一 Agent、Session 和本次插入的消息。已安装的 Forge 监听器先决定是否等待创建或恢复，
+即使 Forge 后启用也保有优先权。仅在维护槽空闲时才补查归属或等待在途刷新。监听器在本次投递后释放。
+fork 协调器等待绑定 RPC 返回后才交出子会话。Agent 转发在入队前等待目标 Agent 的在途选择并重读回执。
+rc.1 的维护槽独占，Forge 释放时直接唤醒循环，期间没有第二个可等待的准入事件。若外部生产者
+早于绑定 RPC 完成直接投递，健康 checkout 的检查可能先结束。此时沿用本步已捕获的工具，
+下一步再读取完成的授权。插件不改写 ToolStep、不重放输入、不替换原生方法。
+不从 cwd 推断归属，不改写收件箱。原生新建绑定及 Remote 补绑成功后使旧探测失效，
+按实际绑定重新校验，授权时的 Worktree 必须与读取偏好时一致。切换到 Worktree 仅撤下临时 Local 自动能力，
+显式授权和结果回报继续有效。重复绑定同一目标保留已启用能力。保存新增选择只影响对应作用域。
+原生声明、PTC SDK 与执行都受该选择约束。关闭偏好先于 Git 可用性读取。
 新图不递归 assemble、不替换 executor、不改写冻结请求；`nullableToolProviders`
 仅对旧图生效，当前图由原生 provider 负责 wire 转换。可选 null 归一化、参数约束、
 固定回报目标、token 与精确重试门禁在两条路径上保持一致。
@@ -139,8 +149,12 @@ Local/Main 与 Worktree 的独立配置可在执行前自动注入所选能力�
 由 `workingDirectory.set` 进入 Worktree，然后 `bindSession`；目录发布与绑定成功后才允许任务输入。
 浏览器 `createWorktreeSession`、Agent 派发与 Dashboard 同步复用同一个创建 module，
 不直接修改 Session header、事件或权限；只有旧注入 adapter 保留 cwd 创建兼容 seam。
-模型省略时继承调用 Session 的有效 provider/model/effort，显式模型通过原生目录和 LLM
-resolver 验证。旧图中 Host 使用新 Agent 的原生 `system-prompt/assemble` 与 `agent/request`
+模型省略时继承调用 Session 的有效 provider/model/effort。rc.1 的模型目录属于 settings-controller，
+Host 在每次读取时通过 `ctx.get('modelController')` 获取当前服务并调用 `catalog()`。
+目录服务晚加载或重载不影响其余工具。模型发现、冷 Session 无选择时的默认值和 Dashboard
+基线任务共用该入口。继承、显式选择和基线任务的部署默认模型均在创建前通过目录与
+`llm.resolveCallConfig` 校验。目录服务缺失或所选提供商失败时返回错误。
+新 Session 通过 `agent.model.select` 保存自身选择。旧图中 Host 使用新 Agent 的原生 `system-prompt/assemble` 与 `agent/request`
 外层 waterfall 配置首个请求，不调用会保存部署默认值的 `selectModel`，不直接 append
 Session 事件。DSH 记录 `request/header` 后撤销该路由覆盖，由原生历史恢复模型；首个请求前
 覆盖仅存在于内存。用户原生 `model/selection` 也立即撤销覆盖。可选标题走原生 rename，
@@ -278,8 +292,7 @@ checkout-relative 路径。Manager 在唯一边界转换列表与请求，并保
 原始 patch 文本保留 Git headers，避免改写真实 diff 内容。Main 的 tracked/untracked 读取统一在
 Git 根执行，避免 Git 子目录的两种路径坐标混入同一列表。旧 v7 前记录仍通过只读工作目录投影转换。
 原生文件预览先将公开路径锚定到工作目录，校验 Git 根边界，再通过 DSH 官方 `fileAddressFor`
-按当前 Session 的原始 cwd 构造地址，快照缺少 cwd 时使用 `absolutePath`。cwd 内文件
-使用相对地址；其余 checkout 文件显式提示使用 IDE 或 Git-root Session，不构造越出 cwd 的地址。
+构造携带 Session 身份及已校验绝对路径的地址。优先使用同一 Session 的实时 workingDirectory，缺失时使用快照 cwd 或 `absolutePath`。这样可避免目录切换后重复拼接 checkout 路径；其余 checkout 文件显式提示使用 IDE 或 Git-root Session，不构造越出 cwd 的地址。
 这同时保留已绑定旧 Git-root Session 的文件预览；Client 无 Host 物理校验时也接受旧绑定
 的 Git-root cwd，但复用未绑定空白 Session 的候选筛选仍只接受工作目录。
 
@@ -624,7 +637,7 @@ Host 只读 adapter 使用 `ctx.get()` 动态解析可选的 `workingDirectory` 
 
 ### 客户端边界与接口契约
 
-- 最低兼容基线及当前 Client graph 验证版本均为 DSH `dsh-v0.2.2-rc.2`。
+- 最低兼容基线及当前 Client graph 验证版本均为 DSH `dsh-v0.3.0-rc.1`。
 - `ctx.workspaces.list` 是只读的 `WorkspaceSource`，仅提供 `getSnapshot()` 与 `subscribe()`。客户端在其上建立可撤销的只读投影，不复制或替换 Store，保持与原生引用一致。
 - Local 创建通过 Session Controller 排除 Worktree 空白候选后执行；导航委托至 `ctx.uiWorkspace.openSession()`，目录选取复用 DSH 组合的 `sidebar.workspaces.directoryFlow` occupant，经插件自有 child slot 和原生 renderer 渲染，选定路径后调用 `ctx.workspaces.create({ path })`；旧 Client graph 在缺少 `openSession()` 时回退到 `ctx.sessions.open()`。
 - DSH 1.7 从 `SessionListState` 移除 `current` 字段；当前 Session 从 `retainedBy.mainView` 派生，重命名通过 `ctx.sessions.using()` 获得临时 Session reference。
@@ -959,7 +972,7 @@ All default off, and empty selection disables the switch. No Session metadata or
 files are changed. Updates serialize with expected-value checks and atomic, file-synced publication.
 Agent registrations are runtime-only and additive: automatic selection and command selection
 form a deduplicated union. Changing settings affects future injection, with active tools retained
-until Agent disposal. Prompt-assembly injection validates native ownership and physical cwd. Unbound
+until Agent disposal. Automatic injection validates native ownership and physical cwd. Unbound
 Sessions at the Workspace root use Local/Main preferences; an active binding uses that Worktree's
 preferences and requires healthy availability. Detached or ambiguous bindings never use Local preferences.
 Delegated Sessions default to result reporting only; other tools follow explicit preferences or
@@ -982,9 +995,10 @@ and report registrations remain Agent-scoped; actual operations still run their 
 authorization and report-token checks, and failures do not become successful mutations.
 Cancellation, lifetime disposal and registration failures remain outside recovery.
 `ToolAuthorizationError` distinguishes confirmed identity/cwd denials from unavailable
-probe data without matching error-message strings; confirmed denials preserve the existing
-fail-closed assembly/admission contract. The Manager's structured `SESSION_CWD_MISMATCH`
-provider error also propagates unchanged. Detached/ambiguous preliminary candidates continue
+probe data without matching error-message strings. During startup, backfill and inbox discovery,
+this denial or a Manager `SESSION_CWD_MISMATCH` is logged for the affected Agent and grants
+nothing. Registration failures still retire the optional module. Explicit operations and
+legacy assembly propagate the denial unchanged. Detached/ambiguous preliminary candidates continue
 to be skipped as before. Recovery never creates report tokens or expands a failed selection.
 
 ### Task-scoped reporting and callback control (2026-10-10)
@@ -1046,9 +1060,9 @@ pending items and up to eight recent terminal entries are derived within the sel
 new turns retire old terminal entries, native window replacement rebuilds the projection, and
 plugin disposal unregisters its target. No Session/Sidecar writes, RPC or global refresh is added.
 
-The native loop collects prompt providers before its assembly waterfall, then runs pre-step.
+The legacy test loop collects prompt providers before its assembly waterfall, then runs pre-step.
 Injection at pre-step therefore misses request 1 and edits the request prefix at request 2.
-The plugin now intercepts `system-prompt/assemble` with a prepended middleware and, only when
+Only the legacy path intercepts `system-prompt/assemble` with a prepended middleware and, only when
 registration changes, reassembles once using an invocation-local Symbol marker. This refreshes
 schemas, PTC SDK and guidance together before the first request; downstream transformers run
 once on the fresh assembly. Concurrent requests have independent markers and compare the catalog
@@ -1173,6 +1187,13 @@ Session 切换通过 `setPopoverSessionOpened(sessionId, opened)` 提交目标�
 人类批准通过 DSH appendPluginRecord 写入 `plugin:client-ui-forge/worktree`，范围仅为本次
 新建且无 turn/start、step/start 或既有官方 Worktree 记录的 Session。原生 port 持有一次性
 新建身份；绑定已有 Session、冷读取、卸载、移出管理不补写记录，不迁移旧数据。
+
+初始化在 maintenance 之前懒加载宿主提供的必需 peer `@deepseek-ai/dsh-session-store`。
+appendPluginRecord 与 pluginRecordOf 必须成对存在，缺失时停止初始化并报告包名与能力。
+解析与加载错误保留原始原因。SessionEvent 类型仍来自 `@deepseek-ai/dsh-session/types`。
+Host 与浏览器在 Cordis 上都使用 sessions 键，浏览器显式使用 Controller 的 ISessions。
+Client 从独立的 uiSession.sessionStatus 服务获取状态。
+验证方式与限制见 [DEVELOPMENT.md](DEVELOPMENT.md)。
 
 初始化在 Agent.runMaintenance 内解析原 cwd 对应的源 Git 根，并校验 live Git checkout
 的物理路径、分支与 acquisition baseCommit。先 workingDirectory.set，再同步追加

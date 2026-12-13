@@ -1,3 +1,4 @@
+import { slots } from './fixtures/client-modules.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { URL } from 'node:url';
@@ -81,9 +82,10 @@ new Function('window', await readFile(new URL(import.meta.resolve('@deepseek-ai/
   __ModuleLoader__: { load: handoff => handoffs.push(handoff) },
 });
 const modules = new Map(await Promise.all([
-  '@deepseek-ai/cordis', '@deepseek-ai/dsh-client-store', '@deepseek-ai/dsh-client-ui-slots', 'react', 'react/jsx-runtime', 'zod',
+  '@deepseek-ai/cordis', '@deepseek-ai/dsh-client-store', 'react', 'react/jsx-runtime', 'zod',
 ].map(async id => [id, await import(id)])));
-modules.set('@deepseek-ai/dsh-client-ui-primitives', {});
+modules.set('@deepseek-ai/dsh-client-ui-primitives/client', {});
+modules.set('@deepseek-ai/dsh-client-ui-slots/client', slots);
 modules.set('react-dom', { createPortal: node => node });
 const { ConversationNodeAssembler } = handoffs[0].factory(id => {
   assert.ok(modules.has(id), id);

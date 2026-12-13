@@ -99,7 +99,7 @@ The Client does not read `ctx.remote.worktreeManager`, import or traverse the ge
 ## DSH Client boundary
 
 The browser Consumer uses the split Controller/Store graph introduced in
-`dsh-v0.1.2-rc.1`; the minimum supported graph is `dsh-v0.2.2-rc.2` and the development/validation graph is `dsh-v0.2.2-rc.2`. Browser-local
+`dsh-v0.1.2-rc.1`; the minimum supported graph is `dsh-v0.3.0-rc.1` and the development/validation graph is `dsh-v0.3.0-rc.1`. Browser-local
 stores import `createSnapshotStore` and `defineStore` from
 `@deepseek-ai/dsh-client-store`. The removed monolithic Client runtime entry is not probed or
 used as a fallback.
@@ -1084,7 +1084,10 @@ Malformed marker JSON is treated as an empty list without discarding a valid sav
 or disabling later storage updates.
 Automatic opening never takes focus. Escape closes the current Session's panel using the same override rules. The panel subscribes
 to the entry-owned Dashboard selection store: any open Dashboard suppresses the portal without
-overwriting the preference. Only the reload icon remains in the header, switching to
+overwriting the preference. The owning AppFrame's open mobile drawer
+(`data-sidebar-drawer` without `data-sidebar-collapsed`) also suppresses the portal,
+its reads and its Escape handler. Collapsing the drawer restores the current Session's
+preference without moving focus. Only the reload icon remains in the header, switching to
 the native loading icon for the entire Workspace-plus-Git read. The title uses regular 12px
 text; uncommitted changes precede a divider, then the same-size worktree-to-baseline heading,
 ahead/behind and committed changes. Both headings share the same typography class.

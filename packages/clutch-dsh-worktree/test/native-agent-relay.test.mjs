@@ -100,19 +100,21 @@ test('real native inbox, provider context and relay UI distinguish Agent message
   const installed = createRequire(path.join(root, 'packages/llm/llm-pi-ai/package.json'));
   const llm = await import(pathToFileURL(installed.resolve('@deepseek-ai/dsh-llm')).href);
   const chatDependencies = createRequire(path.join(root, 'packages/client/ui-chat/package.json'));
-  const surface = await import(pathToFileURL(chatDependencies.resolve('@deepseek-ai/dsh-session/surface')).href);
+  const surface = await import(pathToFileURL(chatDependencies.resolve('@deepseek-ai/dsh-session/types')).href);
   const { messageDefinition } = await source(root, chat + 'conversation-nodes/message.ts', {
-    '@deepseek-ai/dsh-session/surface': surface, './common.ts': common, './event-projection.ts': projection,
+    '@deepseek-ai/dsh-session/types': surface, './common.ts': common, './event-projection.ts': projection,
   });
   const { turnTriggerDetails } = await source(root, chat + 'chat/turn-trigger.ts');
   const { contextBody } = await source(root, chat + 'chat/ContextBody.tsx', {
     'react/jsx-runtime': jsx,
-    '@deepseek-ai/dsh-client-ui-primitives': { JsonBlock: () => assert.fail('text relay must not use unknown-block fallback') },
+    react: await import('react'),
+    '@deepseek-ai/dsh-client-ui-primitives/client': { JsonBlock: () => assert.fail('text relay must not use unknown-block fallback') },
     './ContextBody.module.css': { default: new Proxy({}, { get: (_object, key) => String(key) }) },
   });
   const replay = await source(root, 'packages/llm/llm-pi-ai/src/replay.ts', { '@deepseek-ai/dsh-llm': llm });
   const { toPiContext } = await source(root, 'packages/llm/llm-pi-ai/src/context.ts', {
     '@deepseek-ai/dsh-llm': llm, './replay.ts': replay,
+    '@deepseek-ai/dsh-llm/message': await import(pathToFileURL(installed.resolve('@deepseek-ai/dsh-llm/message')).href),
     '@deepseek-ai/dsh-brand': await import(pathToFileURL(installed.resolve('@deepseek-ai/dsh-brand')).href),
     '@deepseek-ai/dsh-attachment': await import(pathToFileURL(installed.resolve('@deepseek-ai/dsh-attachment')).href),
     './config.ts': new Proxy({}, { get: () => assert.fail('text-only relay must not read image configuration') }),
@@ -169,9 +171,9 @@ test('real native inbox, provider context and relay UI distinguish Agent message
   assert.match(html, /Agent actual-sender sent a message/);
   const wire = toPiContext({ messages: [human, message], tools: [] });
   assert.equal(wire.messages[0].role, 'user');
-  assert.equal(wire.messages[0].content, 'Human request');
+  assert.deepEqual(wire.messages[0].content, [{ type: 'text', text: 'Human request' }]);
   assert.equal(wire.messages[1].role, 'user', 'relay is not elevated to system/developer or impersonated assistant');
-  assert.equal(wire.messages[1].content, 'Agent actual-sender sent a message:   Exact task\n');
+  assert.deepEqual(wire.messages[1].content, [{ type: 'text', text: 'Agent actual-sender sent a message: ' }, { type: 'text', text: '  Exact task\n' }]);
   // Replay the actual persisted-shaped events through native projection again.
   const restored = JSON.parse(JSON.stringify(events));
   assert.equal(classify(restored.find((event) => event.type === 'user/message' && event.data.id === message.id)).form, 'relay');

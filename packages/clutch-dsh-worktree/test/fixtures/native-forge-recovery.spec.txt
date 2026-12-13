@@ -4,7 +4,9 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { appendPluginRecord, SessionId } from '__DSH_SOURCE__/packages/core/session/src/index.ts'
+import { createLiveSession } from '__DSH_SOURCE__/packages/test-support/agent-loop-testkit/src/session-fixtures.ts'
+import { appendPluginRecord } from '__DSH_SOURCE__/packages/core/session-store/src/index.ts'
+import { SessionId } from '__DSH_SOURCE__/packages/core/session/src/index.ts'
 import { bench, testAgent, follow, sendPrompt } from '__DSH_SOURCE__/packages/experimental/client-ui-forge/tests/harness.ts'
 import { WORKTREE_RECORD } from '__DSH_SOURCE__/packages/experimental/client-ui-forge/src/worktree.ts'
 import * as Jsonl from '__DSH_SOURCE__/packages/session/session-persistence-jsonl/src/index.ts'
@@ -33,18 +35,21 @@ async function fixture(pool = '.agents/worktrees/clutch') {
   const opened = await bench(repo, {}, { worktrees: true })
   cleanups.push(() => opened.ctx.fiber.dispose())
   await opened.ctx.plugin(Jsonl, { root: join(root, 'sessions'), compression: 'zstd' })
-  await opened.ctx.sessionPersistence.create(opened.session.header)
+  // rc.1 attaches persistence when SessionData is created.
+  const session = await createLiveSession(opened.ctx, { id: SessionId('durable'), meta: { cwd: repo } })
+  const agent = testAgent(opened.ctx, session)
+  await opened.ctx.agents.register(agent)
   const record = { path, branch: 'feature/probe', from: 'main', baseCommit, repositoryRoot: repo }
-  await opened.ctx.workingDirectory.set(opened.agent, path, signal)
+  await opened.ctx.workingDirectory.set(agent, path, signal)
   // The producer has no long-lived callback or projection: the official owner interprets its records.
   const producer = opened.ctx.plugin(() => {
-    appendPluginRecord(opened.session, WORKTREE_RECORD, { action: 'request', from: record.from })
-    appendPluginRecord(opened.session, WORKTREE_RECORD, { action: 'created', worktree: record })
+    appendPluginRecord(session, WORKTREE_RECORD, { action: 'request', from: record.from })
+    appendPluginRecord(session, WORKTREE_RECORD, { action: 'created', worktree: record })
   })
   await producer
-  expect(await opened.ctx.sessions.flush(opened.session)).toBe(true)
+  expect(await opened.ctx.sessions.flush(session)).toBe(true)
   await producer.dispose()
-  return { ...opened, root, repo, record }
+  return { ...opened, session, agent, root, repo, record }
 }
 
 for (const pool of ['.agents/clutch-worktrees', '.agents/worktrees/clutch']) {
@@ -55,10 +60,12 @@ for (const pool of ['.agents/clutch-worktrees', '.agents/worktrees/clutch']) {
     const cold = await bench(f.repo, {}, { worktrees: true })
     cleanups.push(() => cold.ctx.fiber.dispose())
     await cold.ctx.plugin(Jsonl, { root: join(f.root, 'sessions'), compression: 'zstd' })
-    const reader = await cold.ctx.sessionPersistence.open(f.session.id, 'read')
-    const { events: seed } = await reader.read()
-    await reader.close()
-    const session = cold.ctx.sessions.create(f.session.id, { meta: { cwd: f.repo }, seed })
+    const data = await cold.ctx.sessionData.open(f.session.id, { mode: 'write' })
+    const session = cold.ctx.sessions.prepare(data, { mode: 'restore' })
+    await data.flush()
+    const detach = cold.ctx.sessions.enter(session)
+    cleanups.push(async () => { detach(); await data.close() })
+    cold.ctx.sessions.announce(session)
     const agent = testAgent(cold.ctx, session)
     await cold.ctx.agents.register(agent)
     expect(cold.ctx.sessionProjections.snapshot(session).values.forgeWorktree).toEqual(f.record)
@@ -90,7 +97,7 @@ it('official restore recreates a missing branch from baseCommit without the prod
 
 it('two new Sessions share an official record; each held message needs its own recovery action', async () => {
   const f = await fixture()
-  const second = f.ctx.sessions.create(SessionId('second'), { meta: { cwd: f.repo } })
+  const second = await createLiveSession(f.ctx, { id: SessionId('second'), meta: { cwd: f.repo } })
   const agent = testAgent(f.ctx, second)
   await f.ctx.agents.register(agent)
   await f.ctx.workingDirectory.set(agent, f.record.path, signal)
@@ -116,11 +123,12 @@ it('two new Sessions share an official record; each held message needs its own r
 
 it('cwd must be entered before recording request to avoid a pending official creation', async () => {
   const f = await fixture()
-  const session = f.ctx.sessions.create(SessionId('bad-order'), { meta: { cwd: f.repo } })
+  const session = await createLiveSession(f.ctx, { id: SessionId('bad-order'), meta: { cwd: f.repo } })
   const agent = testAgent(f.ctx, session)
   await f.ctx.agents.register(agent)
   appendPluginRecord(session, WORKTREE_RECORD, { action: 'request', from: 'main' })
   await f.ctx.workingDirectory.set(agent, f.record.path, signal)
+  sendPrompt(agent, 'exercise pending request')
   const stream = follow(f.ctx, session)
   cleanups.push(stream.stop)
   const observed = await stream.until(s => s.worktree.creation !== null || s.worktree.created !== null || s.worktree.failure !== null)
@@ -138,7 +146,7 @@ it('subdirectory Workspace restores with checkout-root facts, but Continue in Pr
   await writeFile(join(selected, 'tracked.txt'), 'nested fixture\n')
   await git(f.record.path, 'add', 'packages/app/tracked.txt')
   await git(f.record.path, '-c', 'user.name=Probe', '-c', 'user.email=probe@example.invalid', '-c', 'commit.gpgSign=false', 'commit', '-m', 'nested fixture')
-  const session = f.ctx.sessions.create(SessionId('nested'), { meta: { cwd: original } })
+  const session = await createLiveSession(f.ctx, { id: SessionId('nested'), meta: { cwd: original } })
   const agent = testAgent(f.ctx, session)
   await f.ctx.agents.register(agent)
   await f.ctx.workingDirectory.set(agent, selected, signal)

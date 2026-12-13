@@ -1,9 +1,7 @@
-import type { Context } from '@deepseek-ai/cordis';
-import type {} from '@deepseek-ai/dsh-api-session-controller/client';
+import type { ISessions as Sessions } from '@deepseek-ai/dsh-api-session-controller/client';
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client';
 import type { SessionId } from '@deepseek-ai/dsh-session/types';
 
-type Sessions = Context['sessions'];
 type CompatibleSessions = Omit<Sessions, 'using'> & {
   readonly using?: Sessions['using'];
 };

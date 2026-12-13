@@ -54,7 +54,7 @@ import {
   type WorktreeSessionSnapshotReader,
 } from './session/worktree-session.js';
 import { renameWorktreeSession } from './session/session-rename.js';
-import { openWorktreeSession } from './session/session-navigation.js';
+import { clientSessions, openWorktreeSession } from './session/session-navigation.js';
 import { createNativeChangesNavigation } from './dashboard/git/native-changes-navigation.js';
 import { ensureNativeForge } from './dashboard/git/native-forge-activation.js';
 import { createNativeForgeBaseBridge, syncNativeForgeBase } from './dashboard/git/native-forge-base.js';
@@ -188,7 +188,7 @@ function workspaceMembershipSignature(
 }
 
 /** Required DSH Client services; Connection is the sole Worktree wire dependency. */
-export const inject = ['connection', 'locale', 'slots', 'sessions', 'workspaces', 'uiWorkspace', 'uiConversation', 'layout'];
+export const inject = ['connection', 'locale', 'slots', 'sessions', 'workspaces', 'uiWorkspace', 'uiConversation', 'uiSession.sessionStatus', 'layout'];
 
 /**
  * DSH Client entry. The adapter is composed once per plugin fiber and is disposed
@@ -217,7 +217,7 @@ export function apply(ctx: Context): void {
   });
   const restartNotice = new RestartNotice((signal) => manager.probeHost(signal));
   const dashboardStore = createSnapshotStore<DashboardSelection | undefined>(undefined);
-  const sessions = ctx.sessions;
+  const sessions = clientSessions(ctx);
   const nativeChangesScreen = () => {
     try {
       const uiSession = ctx.get('uiSession') as {
@@ -309,7 +309,7 @@ export function apply(ctx: Context): void {
     order: 21,
     locale: WORKTREE_NS,
     inject: (sessionId: SessionId) => {
-      const binding = ctx.sessions.binding(sessionId);
+      const binding = sessions.binding(sessionId);
       if (binding === undefined) throw new Error('Worktree steer: Session is unavailable');
       return { steer: ctx.uiConversation.binding(binding).target(WORKTREE_STEER_TARGET) };
     },
@@ -346,7 +346,7 @@ export function apply(ctx: Context): void {
   }, 'clutch-dsh-worktree: restart reminder');
   const virtualWorkspaceMembership = createVirtualWorkspaceMembership(ctx.workspaces.list);
   const contextProjection = createWorktreeContextProjection({
-    sessions: ctx.sessions.list,
+    sessions: sessions.list,
     workspaces: ctx.workspaces.list,
     viewReader,
     storeFactory: createSnapshotStore,
@@ -402,7 +402,7 @@ export function apply(ctx: Context): void {
     virtualWorkspaceMembership.syncWorkspace(workspaceId, bindings);
   };
 
-  const forkableSessions = ctx.sessions as unknown as ForkableSessions;
+  const forkableSessions = sessions as unknown as ForkableSessions;
   const nativeFork = forkableSessions.fork;
   const workspaceBindingReads = new Map<
     string,
@@ -483,10 +483,10 @@ export function apply(ctx: Context): void {
   const forkCoordinator = typeof nativeFork !== 'function'
     ? undefined
     : createWorktreeSessionForkCoordinator({
-        fork: (input) => nativeFork.call(ctx.sessions, input),
+        fork: (input) => nativeFork.call(sessions, input),
         findBindings: findWorktreeSessionBindings,
         bindSession: (input) => manager.bindSession(input),
-        sessions: ctx.sessions.list as unknown as WorktreeForkSessionListReader,
+        sessions: sessions.list as unknown as WorktreeForkSessionListReader,
       });
   if (forkCoordinator !== undefined) {
     forkableSessions.fork = (input) => forkCoordinator.fork(input);
@@ -495,19 +495,19 @@ export function apply(ctx: Context): void {
     };
     let lastWorkspaceMembershipSignature = workspaceMembershipSignature(
       ctx.workspaces.list.getSnapshot(),
-      ctx.sessions.list.getSnapshot(),
+      sessions.list.getSnapshot(),
     );
     const reconcileForkChildrenForWorkspace = (): void => {
       const nextSignature = workspaceMembershipSignature(
         ctx.workspaces.list.getSnapshot(),
-        ctx.sessions.list.getSnapshot(),
+        sessions.list.getSnapshot(),
       );
       const changed =
         nextSignature !== undefined && nextSignature !== lastWorkspaceMembershipSignature;
       if (nextSignature !== undefined) lastWorkspaceMembershipSignature = nextSignature;
       void forkCoordinator.reconcile({ force: changed });
     };
-    const unsubscribeSessionList = ctx.sessions.list.subscribe(reconcileForkChildren);
+    const unsubscribeSessionList = sessions.list.subscribe(reconcileForkChildren);
     const unsubscribeWorkspaceList = ctx.workspaces.list.subscribe(reconcileForkChildrenForWorkspace);
     ctx.effect(
       () => () => {
@@ -523,7 +523,7 @@ export function apply(ctx: Context): void {
   const worktreeSessionConnector = createWorktreeSessionConnector({
     manager,
     viewReader,
-    sessions: ctx.sessions.list as unknown as WorktreeSessionSnapshotReader,
+    sessions: sessions.list as unknown as WorktreeSessionSnapshotReader,
     archivedSessionIds: () => ctx.workspaces.list.getSnapshot().archivedSessionIds,
     createSession: async (input) => String(await sessions.create(input)),
     createBoundSession: (input) => manager.createWorktreeSession({
@@ -532,12 +532,12 @@ export function apply(ctx: Context): void {
     }),
     ensureSessionWorkspace,
     openSession: (sessionId) =>
-      openWorktreeSession(ctx.uiWorkspace, ctx.sessions, sessionId as SessionId),
+      openWorktreeSession(ctx.uiWorkspace, sessions, sessionId as SessionId),
   });
   const localSessionConnector = createLocalSessionConnector({
     manager,
     canReuseSession: (input) => manager.canReuseLocalSession(input),
-    sessions: ctx.sessions.list as unknown as WorktreeSessionSnapshotReader,
+    sessions: sessions.list as unknown as WorktreeSessionSnapshotReader,
     workspace: (id) => ctx.workspaces.list.getSnapshot().items.find((item) => item.workspaceId === id),
     archivedSessionIds: () => ctx.workspaces.list.getSnapshot().archivedSessionIds,
     createSession: async ({ workspaceId, cwd, sessionId }) => String(await sessions.create({
@@ -545,7 +545,7 @@ export function apply(ctx: Context): void {
       ...(sessionId === undefined ? {} : { sessionId: sessionId as SessionId }),
     })),
     refreshSession: async (id) => { await sessions.refreshProjections(id as SessionId); },
-    openSession: (id) => openWorktreeSession(ctx.uiWorkspace, ctx.sessions, id as SessionId),
+    openSession: (id) => openWorktreeSession(ctx.uiWorkspace, sessions, id as SessionId),
   });
   ctx.effect(() => () => localSessionConnector.dispose(), 'clutch-dsh-worktree: Local Session connector cleanup');
   ctx.effect(
@@ -640,7 +640,7 @@ export function apply(ctx: Context): void {
             if (!isCurrent()) throw new Error('Popover Session changed before navigation');
           }),
         openSession: (_workspaceId: string, sessionId: string) =>
-          openWorktreeSession(ctx.uiWorkspace, ctx.sessions, sessionId as SessionId),
+          openWorktreeSession(ctx.uiWorkspace, sessions, sessionId as SessionId),
         expand: (sessionId: string, tab: 'overview' | 'git', workspaceId: string, worktreeId: string) => {
           const snapshot = contextProjection.store.getSnapshot();
           if (snapshot.status !== 'ready' || snapshot.sessionId !== sessionId || snapshot.value.kind === 'none') return;
@@ -748,15 +748,15 @@ export function apply(ctx: Context): void {
               beforeWorktreeId,
             }),
           renameSession: (sessionId: string, title: string) =>
-            renameWorktreeSession(ctx.sessions, sessionId as SessionId, title),
+            renameWorktreeSession(sessions, sessionId as SessionId, title),
           forkSession: (sessionId: string) => {
             if (forkableSessions.fork === undefined) return;
-            void ctx.sessions.fork({
+            void sessions.fork({
               sessionId: sessionId as SessionId,
               increaseTitle: true,
             })
               .then((childId) => {
-                openWorktreeSession(ctx.uiWorkspace, ctx.sessions, childId);
+                openWorktreeSession(ctx.uiWorkspace, sessions, childId);
               })
               .catch(() => {
                 // Fork failure leaves the current Session and Worktree projection unchanged.
@@ -776,7 +776,7 @@ export function apply(ctx: Context): void {
                 await forkCoordinator.retry(key);
               },
           openSession: (sessionId: string) =>
-            openWorktreeSession(ctx.uiWorkspace, ctx.sessions, sessionId as SessionId),
+            openWorktreeSession(ctx.uiWorkspace, sessions, sessionId as SessionId),
           onWorktreeForgotten: (input: ForgottenWorktree) => {
             forkCoordinator?.forgetWorktree(input);
             for (const sessionId of input.sessionIds) {
