@@ -11,6 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, URL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { parse } from 'yaml';
+import { selectCompatVersions } from './dsh-compat-versions.mjs';
 
 const { fetch, structuredClone } = globalThis;
 
@@ -26,23 +27,16 @@ const workspaceSource = path.resolve(source, '../..');
 const manifest = JSON.parse(await readFile(path.join(source, 'package.json'), 'utf8'));
 const originalRoot = JSON.parse(await readFile(path.join(workspaceSource, 'package.json'), 'utf8'));
 const lock = parse(await readFile(path.join(workspaceSource, 'pnpm-lock.yaml'), 'utf8'));
-const discovered =
-  values.versions?.split(',') ??
-  (values['dsh-source'] === undefined
-    ? []
-    : execFileSync('git', ['tag', '--list', 'dsh-v0.2.1-rc*', '--sort=version:refname'], {
-        cwd: values['dsh-source'],
-        encoding: 'utf8',
-      })
-        .trim()
-        .split('\n')
-        .map((tag) => tag.replace(/^dsh-v/, '')));
-const versions = [...new Set(discovered)];
-if (versions.length === 0 || versions.some((version) => !/^0\.2\.1-rc\.\d+$/.test(version))) {
-  throw new Error(
-    'Pass --dsh-source /path/to/deepseek-harness or --versions 0.2.1-rc.1,0.2.1-rc.2',
-  );
-}
+const versions = selectCompatVersions({
+  versions: values.versions,
+  tags:
+    values.versions === undefined && values['dsh-source'] !== undefined
+      ? execFileSync('git', ['tag', '--list', 'dsh-v*', '--sort=version:refname'], {
+          cwd: values['dsh-source'],
+          encoding: 'utf8',
+        })
+      : '',
+});
 const output =
   values.output === undefined
     ? await mkdtemp(path.join(tmpdir(), 'title-dsh-compat-'))
@@ -81,6 +75,9 @@ function running(child) {
     return true;
   } catch (error) {
     if (error.code === 'ESRCH') return false;
+    // A signal-0 EPERM still proves that the group exists (including the
+    // macOS exit/reap window); keep waiting before escalating termination.
+    if (error.code === 'EPERM') return true;
     throw error;
   }
 }
@@ -272,6 +269,18 @@ async function smoke(pkg, version, versionOutput) {
     assert.match(await browser.text(), /@cerbur\/clutch-dsh-title/);
     await writeFile(path.join(versionOutput, 'host.json'), JSON.stringify(host, null, 2));
     await stop(server);
+    const profilePatch = path.join(profile, 'cordis.patch.yml');
+    const before = await readFile(profilePatch, 'utf8');
+    const titleConfig = (text) => parse(text).find((row) => row.id === 'clutch-dsh-title')?.config;
+    const saved = titleConfig(before);
+    assert.equal(saved.enabled, false);
+    assert.equal(saved.active, 'matrix');
+    assert.equal(saved.templates.matrix, 'template: Matrix literal');
+    assert.deepEqual(parse(await readFile(path.join(profile, 'cordis.yml'), 'utf8')), []);
+
+    // An existing Home override owns subsequent settings edits for this entry.
+    const homePatch = path.join(home, 'cordis.patch.yml');
+    await writeFile(homePatch, '- id: clutch-dsh-title\n  config:\n    repairAttempts: 3\n');
     const reloadPath = path.join(home, 'reload.json');
     const restart = start(
       process.execPath,
@@ -299,8 +308,11 @@ async function smoke(pkg, version, versionOutput) {
     } finally {
       await stop(restart);
     }
+    assert.equal(titleConfig(await readFile(homePatch, 'utf8')).repairAttempts, 2);
+    assert.equal(await readFile(profilePatch, 'utf8'), before);
     const checks = [
       ...host.checks,
+      'settings persist in the profile patch and respect an existing Home override',
       'authenticated Web page and plugin bundle',
       'settings/stats/diagnostics RPC and resets',
       ...reloaded.checks,
@@ -343,7 +355,31 @@ for (const version of versions) {
         }
       }
     }
+    // Match the selected host's shared framework instead of combining a new DSH
+    // service with the old development Cordis/Loader implementation.
+    const hostDependencies = JSON.parse(
+      execFileSync(
+        'npm',
+        [
+          'view',
+          '@deepseek-ai/dsh@' + version,
+          'dependencies',
+          '--json',
+          '--registry=https://registry.npmjs.org',
+        ],
+        { encoding: 'utf8' },
+      ),
+    );
     const current = structuredClone(manifest);
+    for (const name of [
+      '@deepseek-ai/cordis',
+      '@deepseek-ai/cordis-plugin-include',
+      '@deepseek-ai/cordis-plugin-loader',
+    ]) {
+      assert.ok(hostDependencies[name], 'Missing host framework dependency: ' + name);
+      if (name in current.devDependencies) current.devDependencies[name] = hostDependencies[name];
+      root.pnpm.overrides[`${manifest.name}>${name}`] = hostDependencies[name];
+    }
     for (const [name, value] of Object.entries(current.devDependencies)) {
       if (name.startsWith('@deepseek-ai/dsh-') && /^0\./.test(value))
         current.devDependencies[name] = version;

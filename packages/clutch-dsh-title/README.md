@@ -66,7 +66,7 @@ the absolute-path add command.
 1. Start DSH Web with dsh web.
 2. Open Settings → Session Title.
 3. Keep Use title templates enabled, choose a row, and select Activate.
-4. Create a new Session, or use DSH's native title refresh action for an existing Session.
+4. Create a new Session and send its first message to generate a title.
 
 The read-only default template is selected in a fresh settings file. A newly selected format does
 not rewrite existing titles until DSH explicitly generates or refreshes one.
@@ -112,9 +112,10 @@ definitions before the template can be activated.
 
 ### Refresh / regenerate a title
 
-Use DSH's native Session title refresh action to explicitly run the current provider again. The
-refresh uses the current template and the Session's original createdAt value, so a datetime field
-does not change merely because the title was refreshed.
+To set a title yourself, open the Session's menu in the sidebar and select Rename. This pins
+your chosen title. If your host provides a title refresh action, it runs the current provider
+again with the Session's original createdAt value. The standard Web sidebar in DSH
+`dsh-v0.3.0-rc.1` offers Rename but has no title refresh action.
 
 ### Disable custom titles
 
@@ -183,15 +184,16 @@ malformed YAML, and invalid field definitions are rejected during validation.
 
 ## Configuration
 
-Title settings remain keyed by the `clutch-dsh-title` DSH profile entry. DSH 0.1.6 and earlier store
-the section in `$DSH_HOME/settings.yaml`. DSH `dsh-v0.2.1-rc.2` stores the same enabled, selected,
-and template values as volatile fields in the active Web profile's `cordis.yml`; its one-time
-settings importer moves an existing `$DSH_HOME/settings.yaml` section into the profile and renames
-the old file to `settings.yaml.imported`.
+DSH applies the `clutch-dsh-title` entry from the active profile and its overrides.
+In the standard Web profile, Settings saves the enabled state, active template, template
+definitions, and retry count in `$DSH_HOME/profiles/web/cordis.patch.yml`. If
+`$DSH_HOME/cordis.patch.yml` already overrides this entry's configuration, DSH edits that
+shared Home patch and leaves the profile patch unchanged.
 
-DSH normally uses `~/.dsh` as `$DSH_HOME`, but the source of truth is version-dependent DSH profile
-configuration, not a hard-coded home path. The package does not use browser storage or `clutch.yaml`.
-External edits to the source-of-truth settings are picked up by DSH's reload path. Invalid template
+DSH's one-time importer
+migrates legacy sections from `$DSH_HOME/settings.yaml` and renames the file to `settings.yaml.imported`.
+DSH normally uses `~/.dsh` as `$DSH_HOME`. The plugin uses neither browser storage nor `clutch.yaml`.
+DSH picks up external edits to the patch files on reload. Invalid template
 entries remain visible in Settings so they can be repaired instead of silently disappearing.
 
 Profile configuration and Settings → Session Title can set:
@@ -243,17 +245,17 @@ Profile configuration and Settings → Session Title can set:
   @deepseek-ai/dsh-client-ui-settings, @deepseek-ai/dsh-client-ui-slots,
   @deepseek-ai/dsh-client-ui-primitives, @deepseek-ai/dsh-llm, @deepseek-ai/dsh-session,
   @deepseek-ai/dsh-session-title, @deepseek-ai/dsh-session-title-llm, @deepseek-ai/dsh-timeout,
-  and @deepseek-ai/dsh-util-values, all at >=0.2.1-rc.1.
-- Cordis: @deepseek-ai/cordis ^4.0.5.
-- Running DSH `dsh-v0.2.1-rc.2` requires Node.js `^22.19.0 || >=24.0.0`.
+  and @deepseek-ai/dsh-util-values. The DSH peer range is `>=0.3.0-rc.1` in `package.json`.
+- Cordis: @deepseek-ai/cordis `^4.2.0`.
+- Use a Node.js version supported by your DSH host. DSH `dsh-v0.3.0-rc.1` requires `^24.22.3 || >=26.13.1`.
 - Profile: a DSH Web profile that provides the session, session-title, LLM, settings, storage,
   remote, and browser settings services declared by the package.
 
 ### Compatibility
 
-This package requires DSH `dsh-v0.2.1-rc.1` or later and has passed the automated
-regression matrix on both `dsh-v0.2.1-rc.1` and `dsh-v0.2.1-rc.2`; older releases
-need a compatible plugin release. DSH now separates title execution from each provider's prompt and
+The minimum supported host is DSH `dsh-v0.3.0-rc.1`. Earlier hosts require an older plugin release.
+Use the standard Web profile with its Session Store and persisted SessionData services.
+DSH separates title execution from each provider's prompt and
 output policy. Invalid model routes, unsupported reasoning effort, and model-metadata failures
 fall back before a title-model request is recorded or dispatched. Custom extraction and repair
 record the resolved reasoning effort actually sent to the model. Turning templates off uses a
@@ -265,9 +267,7 @@ profile configuration, Settings exposes them as an editable legacy row. The curr
 manager and the legacy configuration use the same validation rules.
 
 The plugin marks its extraction wrapper message with DSH's native `dsh-session-title-llm` message-source
-kind to satisfy format v4 validation during session reload, while recording `clutch-dsh-title` as the title
-provider. DSH 0.1.7 also replaces the old settings registration API with profile-backed volatile Config
-fields; the same title editor uses those fields, and DSH imports existing legacy settings during profile migration.
+kind so DSH can validate the request on session reload. The recorded provider is `clutch-dsh-title`.
 
 Model routing and optional reasoning settings are profile-level configuration, not template field
 settings. Keep the DSH default title provider disabled and do not compose a second title provider
@@ -283,18 +283,28 @@ pnpm --filter @cerbur/clutch-dsh-title build
 pnpm --filter @cerbur/clutch-dsh-title test
 ```
 
-Run the isolated RC regression matrix against all local `dsh-v0.2.1-rc.*` tags:
+Run the isolated prerelease regression matrix against local `dsh-v*` RC and alpha tags
+at or above the minimum supported host:
 
 ```bash
 pnpm --filter @cerbur/clutch-dsh-title test:compat --dsh-source /absolute/path/to/deepseek-harness
 ```
 
-The matrix installs each RC's published CLI and development dependencies in temporary workspaces,
-keeps non-DSH direct dependencies aligned with the repository lockfile, and runs a clean build,
+The matrix installs each version's published CLI and DSH development dependencies in temporary
+workspaces. Cordis and its Loader/Include follow the selected CLI's framework dependencies;
+other non-DSH direct dependencies follow the repository lockfile. It runs a clean build,
 the full package suite, typecheck, and real Web/Session-persistence/RPC checks with a deterministic
 model adapter. It prints the artifact directory containing per-version logs and `results.json`.
-Use `--versions 0.2.1-rc.1,0.2.1-rc.2` instead of `--dsh-source` to select versions explicitly.
-The existing checkout, development dependency pins, and DSH profiles are preserved.
+Select exact RC and alpha versions explicitly with:
+
+```bash
+pnpm --filter @cerbur/clutch-dsh-title test:compat --versions 0.3.0-rc.1
+```
+
+Tests mount the host's `dsh-session-store`, `dsh-session-data-persisted`, session projection,
+and agent services. The plugin uses the host's existing services. The matrix leaves the checkout,
+development pins, and DSH profiles unchanged. Bundle delivery and client registration are
+checked automatically; this matrix does not perform interactive browser UI testing.
 
 Package-specific release parameters and source-install constraints are documented in
 [docs/RELEASING.md](docs/RELEASING.md). User-facing release history is in

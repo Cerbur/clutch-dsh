@@ -5,8 +5,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { Context } from '@deepseek-ai/cordis';
 import LlmRuntime, { createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm';
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session';
-import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection';
+import { SessionId } from '@deepseek-ai/dsh-session';
+import { createSession, installSessionSupport, forkSession } from './support/session-context.mjs';
 import SessionTitleService from '@deepseek-ai/dsh-session-title';
 import { SettingsProvider } from '@deepseek-ai/dsh-settings-legacy';
 
@@ -76,16 +76,18 @@ async function makeContext({
   const ctx = new Context();
   contexts.push(ctx);
   await ctx.plugin(LlmRuntime);
-  await ctx.plugin(SessionStore);
-  await ctx.plugin(SessionProjectionRegistry);
+  await installSessionSupport(ctx);
+  assert.ok(ctx.sessionData, 'session projections require the native SessionData service');
+  assert.ok(ctx.sessionProjections, 'the projection registry must activate');
   await ctx.plugin(SessionTitleService, TITLE_CONFIG);
+  assert.ok(ctx.sessionTitle, 'the native title service must activate');
   ctx.llm.registerAdapter(['title-route'], adapter);
   if (installPlugin) await ctx.plugin(titlePlugin, config);
   return { ctx, adapter };
 }
 
-function appendSession(ctx, id, prompt, { route = true } = {}) {
-  const session = ctx.sessions.create(SessionId(id), { meta: { createdAt: CREATED_AT } });
+async function appendSession(ctx, id, prompt, { route = true } = {}) {
+  const session = await createSession(ctx, SessionId(id), { meta: { createdAt: CREATED_AT } });
   session.append('turn/start', { turn: 1 });
   const first = session.append(
     'user/message',
@@ -128,7 +130,7 @@ test('model without reasoning capability automatically omits reasoning effort an
   const adapter = new RecordingAdapter();
   adapter.resolveModel = LlmAdapter.prototype.resolveModel;
   const { ctx } = await makeContext({ adapter });
-  const { session } = appendSession(ctx, 'auto-no-reasoning', 'Please improve titles');
+  const { session } = await appendSession(ctx, 'auto-no-reasoning', 'Please improve titles');
   await settle();
   assert.equal(adapter.requests.length, 1);
   assert.equal(adapter.requests[0].reasoningEffort, undefined);
@@ -140,7 +142,7 @@ test('unsupported explicit reasoning effort uses native fallback without retry',
   adapter.resolveModel = LlmAdapter.prototype.resolveModel;
   const { ctx } = await makeContext({ adapter, installPlugin: false });
   await ctx.plugin(titlePlugin, { reasoningEffort: 'off' });
-  const { session } = appendSession(ctx, 'unsupported-off', 'Please improve titles');
+  const { session } = await appendSession(ctx, 'unsupported-off', 'Please improve titles');
   await settle();
   assert.equal(adapter.requests.length, 0);
   assert.equal(ctx.sessionTitle.get(session).title, 'Please improve titles');
@@ -151,7 +153,7 @@ test('settings select templates, external corruption falls back, and disabling u
   await ctx.plugin(MemorySettings);
   ctx.settings.external({ active: 'custom', templates: { custom: 'template: Custom' } });
   await ctx.plugin(titlePlugin, {});
-  const { session } = appendSession(ctx, 'managed-title', 'Please improve templates');
+  const { session } = await appendSession(ctx, 'managed-title', 'Please improve templates');
   await settle();
   assert.equal(ctx.sessionTitle.get(session).title, 'Custom');
   ctx.settings.external({ active: 'custom', templates: { custom: 'template: "${missing}"' } });
@@ -171,7 +173,7 @@ test('Cordis reasoning effort survives managed template selection and fallback',
     const { ctx, adapter } = await makeContext({ installPlugin: false });
     await ctx.plugin(MemorySettings);
     await ctx.plugin(titlePlugin, { reasoningEffort });
-    const { session } = appendSession(ctx, 'effort-' + reasoningEffort, 'Improve titles');
+    const { session } = await appendSession(ctx, 'effort-' + reasoningEffort, 'Improve titles');
     await settle();
     assert.equal(adapter.requests.at(-1).reasoningEffort, expectedEffort);
     ctx.settings.external({ active: 'custom', templates: { custom: 'template: "${desc}"' } });
@@ -191,7 +193,7 @@ test('invalid managed templates at startup leave provider and repair settings av
   await ctx.plugin(MemorySettings);
   ctx.settings.external({ active: 'bad', templates: { bad: 42 } });
   await ctx.plugin(titlePlugin, {});
-  const { session } = appendSession(ctx, 'invalid-startup', 'Fix title');
+  const { session } = await appendSession(ctx, 'invalid-startup', 'Fix title');
   await settle();
   assert.equal(ctx.sessionTitle.get(session).title, '0904|优化|优化 session title 生成规则');
   assert.equal(
@@ -205,7 +207,7 @@ test('repair budgets survive managed templates and change live through native se
   await ctx.plugin(MemorySettings);
   adapter.response = '{}';
   await ctx.plugin(titlePlugin, { repairAttempts: 0 });
-  const { session } = appendSession(ctx, 'managed-repair-budget', 'Repair title');
+  const { session } = await appendSession(ctx, 'managed-repair-budget', 'Repair title');
   await settle();
   assert.equal(adapter.requests.length, 1);
   ctx.settings.external({ repairAttempts: 2 });
@@ -218,7 +220,11 @@ test('repair budgets survive managed templates and change live through native se
 
 test('renders the default title from session.createdAt and the first message', async () => {
   const { ctx, adapter } = await makeContext();
-  const { session, first } = appendSession(ctx, 'default-title', '请优化 session title 生成规则');
+  const { session, first } = await appendSession(
+    ctx,
+    'default-title',
+    '请优化 session title 生成规则',
+  );
   await settle();
 
   const title = ctx.sessionTitle.get(session);
@@ -244,7 +250,7 @@ test('deterministic templates ignore inherited LLM fields without calls or reque
         fields: { label: { kind: 'literal', value: '固定' } },
       },
     });
-    const { session } = appendSession(ctx, `deterministic-${template}`, 'first prompt');
+    const { session } = await appendSession(ctx, `deterministic-${template}`, 'first prompt');
     await settle();
     assert.equal(ctx.sessionTitle.get(session).title, expected);
     assert.equal(ctx.sessionTitle.get(session).source.kind, 'provider');
@@ -253,7 +259,7 @@ test('deterministic templates ignore inherited LLM fields without calls or reque
       session.snapshotEvents().filter((e) => e.type === 'session/title-llm-request').length,
       0,
     );
-    const withoutRoute = appendSession(ctx, `no-route-${template}`, 'first prompt', {
+    const withoutRoute = await appendSession(ctx, `no-route-${template}`, 'first prompt', {
       route: false,
     });
     await ctx.sessionTitle.refresh(withoutRoute.session);
@@ -292,7 +298,7 @@ test('partial and repeated references render from one extraction without default
   const adapter = new RecordingAdapter();
   adapter.response = '{"desc":"目标"}';
   const { ctx } = await makeContext({ adapter, config: { template: '${desc}|${desc}' } });
-  const { session } = appendSession(ctx, 'partial-reference', 'first prompt');
+  const { session } = await appendSession(ctx, 'partial-reference', 'first prompt');
   await settle();
   assert.equal(ctx.sessionTitle.get(session).title, '目标|目标');
   assert.equal(adapter.requests.length, 1);
@@ -302,7 +308,7 @@ test('long first prompt produces a provider title, preserves messages and keeps 
   for (const maxInputBytes of [4096, 1]) {
     const { ctx, adapter } = await makeContext({ config: { maxInputBytes } });
     const prompt = '任务开头' + '中文😀"\\\n'.repeat(3000) + '最终要求';
-    const { session, first } = appendSession(ctx, `long-${maxInputBytes}`, prompt);
+    const { session, first } = await appendSession(ctx, `long-${maxInputBytes}`, prompt);
     await settle();
     assert.equal(
       ctx.sessionTitle.get(session).source.kind,
@@ -319,7 +325,7 @@ test('long first prompt produces a provider title, preserves messages and keeps 
 
 test('automatic and explicit refresh use only the first eligible message', async () => {
   const { ctx, adapter } = await makeContext();
-  const { session, first } = appendSession(ctx, 'first-only', 'first prompt');
+  const { session, first } = await appendSession(ctx, 'first-only', 'first prompt');
   await settle();
 
   const second = session.append(
@@ -351,7 +357,7 @@ test('automatic and explicit refresh use only the first eligible message', async
 test('falls back through native SessionTitleService when extraction fails', async () => {
   const { ctx, adapter } = await makeContext();
   adapter.response = '{invalid-json}';
-  const { session } = appendSession(ctx, 'invalid-json', 'fallback words remain visible');
+  const { session } = await appendSession(ctx, 'invalid-json', 'fallback words remain visible');
   await settle();
 
   assert.equal(ctx.sessionTitle.get(session)?.source.kind, 'fallback');
@@ -362,7 +368,7 @@ test('falls back through native SessionTitleService when extraction fails', asyn
 
 test('keeps native rename pin semantics and uses refresh as the explicit re-derivation', async () => {
   const { ctx, adapter } = await makeContext();
-  const { session } = appendSession(ctx, 'rename-pin', 'first prompt');
+  const { session } = await appendSession(ctx, 'rename-pin', 'first prompt');
   await settle();
   ctx.sessionTitle.rename(session, 'Pinned by hand');
 
@@ -390,7 +396,11 @@ test('keeps native rename pin semantics and uses refresh as the explicit re-deri
 
 test('rename supersedes an in-flight clipped request and blocks its stale result', async () => {
   const { ctx, adapter } = await makeContext();
-  const { session } = appendSession(ctx, 'clipped-stale', '开始' + '中文😀'.repeat(3000) + '结束');
+  const { session } = await appendSession(
+    ctx,
+    'clipped-stale',
+    '开始' + '中文😀'.repeat(3000) + '结束',
+  );
   await settle();
   let release;
   let started;
@@ -418,7 +428,7 @@ test('rename supersedes an in-flight clipped request and blocks its stale result
 
 test('keeps createdAt stable across explicit refresh and does not migrate old title events', async () => {
   const { ctx, adapter } = await makeContext();
-  const { session } = appendSession(ctx, 'refresh-stability', 'first prompt');
+  const { session } = await appendSession(ctx, 'refresh-stability', 'first prompt');
   await settle();
   const original = ctx.sessionTitle.get(session);
   assert.equal(original?.title, '0904|优化|优化 session title 生成规则');
@@ -436,10 +446,10 @@ test('keeps createdAt stable across explicit refresh and does not migrate old ti
 
 test('inherits native title events across forks', async () => {
   const { ctx } = await makeContext();
-  const { session: parent } = appendSession(ctx, 'fork-parent', 'first prompt');
+  const { session: parent } = await appendSession(ctx, 'fork-parent', 'first prompt');
   await settle();
   parent.append('turn/end', { turn: 1, reason: { kind: 'completed' } });
-  const child = ctx.sessions.fork(parent, undefined, SessionId('fork-child'));
+  const child = await forkSession(ctx, parent, SessionId('fork-child'));
 
   assert.deepEqual(ctx.sessionTitle.get(child), ctx.sessionTitle.get(parent));
   assert.deepEqual(
@@ -473,8 +483,8 @@ test('keeps concurrent generations isolated by native session snapshots', async 
       : '{"type":"优化","desc":"B title"}';
   };
   const { ctx } = await makeContext({ adapter });
-  const a = appendSession(ctx, 'concurrent-a', 'session A');
-  const b = appendSession(ctx, 'concurrent-b', 'session B');
+  const a = await appendSession(ctx, 'concurrent-a', 'session A');
+  const b = await appendSession(ctx, 'concurrent-b', 'session B');
   await settle();
   adapter.waitFor = async (options) => {
     if (options.messages[0].content[0].text.includes('session A')) await delay(15);

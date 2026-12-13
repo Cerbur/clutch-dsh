@@ -7,14 +7,24 @@ import { URL, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import * as yaml from 'js-yaml';
-import Include, { applyEntryPatches, entryListSchema } from '@deepseek-ai/cordis-plugin-include';
+import Include, { applyEntryPatches } from '@deepseek-ai/cordis-plugin-include';
+import * as includeModule from '@deepseek-ai/cordis-plugin-include';
 import Loader from '@deepseek-ai/cordis-plugin-loader';
 import { Context } from '@deepseek-ai/cordis';
 import LlmRuntime, { LlmAdapter, createUserMessage } from '@deepseek-ai/dsh-llm';
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session';
-import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection';
+import { SessionId } from '@deepseek-ai/dsh-session';
+import { createSession, sessionPlugins } from './support/session-context.mjs';
 import SessionTitleService from '@deepseek-ai/dsh-session-title';
 import * as titlePlugin from '../lib/index.js';
+
+const applyPatch = (...args) => {
+  const result = applyEntryPatches(...args);
+  return Array.isArray(result) ? result : result.data;
+};
+const parsePatch = (text) =>
+  typeof includeModule.parseEntryYaml === 'function'
+    ? includeModule.parseEntryYaml(text)
+    : yaml.load(text, { schema: includeModule.entryListSchema });
 
 const patchPath = new URL('../cordis.patch.yml', import.meta.url);
 const temporaryRoots = [];
@@ -29,7 +39,7 @@ afterEach(async () => {
 
 test('folds the real package patch into the DSH session-title entry list', async () => {
   const patchText = await readFile(patchPath, 'utf8');
-  const patch = yaml.load(patchText, { schema: entryListSchema });
+  const patch = parsePatch(patchText);
   const base = [
     {
       id: 'session-title-llm',
@@ -39,7 +49,7 @@ test('folds the real package patch into the DSH session-title entry list', async
   ];
 
   const warnings = [];
-  const composed = applyEntryPatches(base, patch, (...args) => warnings.push(args));
+  const composed = applyPatch(base, patch, (...args) => warnings.push(args));
 
   assert.deepEqual(warnings, []);
   assert.equal(composed.find((entry) => entry.id === 'session-title-llm').disabled, true);
@@ -51,9 +61,9 @@ test('folds the real package patch into the DSH session-title entry list', async
 
 test('does not disable a same-id entry whose package name changed', async () => {
   const patchText = await readFile(patchPath, 'utf8');
-  const patch = yaml.load(patchText, { schema: entryListSchema });
+  const patch = parsePatch(patchText);
   const warnings = [];
-  const composed = applyEntryPatches(
+  const composed = applyPatch(
     [
       {
         id: 'session-title-llm',
@@ -106,8 +116,7 @@ async function loadComposition({ includeDefaultProvider = false } = {}) {
     configPath,
     [
       "- name: '@deepseek-ai/dsh-llm'",
-      "- name: '@deepseek-ai/dsh-session'",
-      "- name: '@deepseek-ai/dsh-session-projection'",
+      ...Array.from(sessionPlugins.keys(), (name) => `- name: '${name}'`),
       "- name: '@deepseek-ai/dsh-session-title'",
       '  config:',
       '    fallbackMaxWords: 5',
@@ -128,8 +137,7 @@ async function loadComposition({ includeDefaultProvider = false } = {}) {
   ctx.loader.builtins.include = Include;
   const modules = new Map([
     ['@deepseek-ai/dsh-llm', LlmRuntime],
-    ['@deepseek-ai/dsh-session', SessionStore],
-    ['@deepseek-ai/dsh-session-projection', SessionProjectionRegistry],
+    ...sessionPlugins,
     ['@deepseek-ai/dsh-session-title', SessionTitleService],
     [
       '@deepseek-ai/dsh-session-title-first-prompt-llm',
@@ -161,7 +169,7 @@ test('loads the custom provider through the real DSH Loader composition path', a
 
   const adapter = new LoaderAdapter();
   ctx.llm.registerAdapter(['title-route'], adapter);
-  const session = ctx.sessions.create(SessionId('loader-title'), {
+  const session = await createSession(ctx, SessionId('loader-title'), {
     meta: { createdAt: Date.UTC(2026, 8, 3, 16, 0) },
   });
   session.append('turn/start', { turn: 1 });
