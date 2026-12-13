@@ -95,8 +95,13 @@ test('English and Chinese README files keep the public documentation contract al
   const sourceInstall = 'pnpm dsh plugin --profile web add ' + localPath;
   assert.ok(readme.includes(sourceInstall));
   assert.ok(readmeZh.includes(sourceInstall));
-  assert.ok(readme.includes('>=0.2.1-rc.1'));
-  assert.ok(readmeZh.includes('>=0.2.1-rc.1'));
+  assert.ok(readme.includes('>=0.3.0-rc.1'));
+  assert.ok(readmeZh.includes('>=0.3.0-rc.1'));
+  for (const document of [readme, readmeZh]) {
+    const config = document.split(/^## (?:Configuration|配置)$/m)[1].split(/^## /m)[0];
+    assert.ok(config.includes('$DSH_HOME/profiles/web/cordis.patch.yml'));
+    assert.ok(config.includes('$DSH_HOME/cordis.patch.yml'));
+  }
   assert.ok(!/0\.1\.3/.test(readme));
   assert.ok(!/0\.1\.3/.test(readmeZh));
 

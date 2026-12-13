@@ -4,8 +4,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { Context } from '@deepseek-ai/cordis';
 import LlmRuntime, { createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm';
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session';
-import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection';
+import { SessionId } from '@deepseek-ai/dsh-session';
+import { createSession, installSessionSupport } from './support/session-context.mjs';
 import SessionTitleService, { SessionTitleProviderId } from '@deepseek-ai/dsh-session-title';
 import { SettingsProvider } from '@deepseek-ai/dsh-settings-legacy';
 import { DomainFacility } from '@deepseek-ai/dsh-storage-domain';
@@ -361,8 +361,7 @@ for (const scenario of [
     try {
       await ctx.plugin(MemorySettings);
       await ctx.plugin(LlmRuntime);
-      await ctx.plugin(SessionStore);
-      await ctx.plugin(SessionProjectionRegistry);
+      await installSessionSupport(ctx);
       await ctx.plugin(SessionTitleService, {
         fallbackMaxWords: 5,
         fallbackMaxBytes: 80,
@@ -378,7 +377,7 @@ for (const scenario of [
       if (scenario.native) {
         ctx.settings.external({ enabled: false, active: 'default', templates: {} });
       }
-      const session = ctx.sessions.create(SessionId(`count-${scenario.name}`), {
+      const session = await createSession(ctx, SessionId(`count-${scenario.name}`), {
         meta: { createdAt: Date.now() },
       });
       session.append('turn/start', { turn: 1 });
@@ -562,8 +561,7 @@ test('end-to-end title generation records token stats into TitleStatsStore and l
 
     await ctx.plugin(MemorySettings);
     await ctx.plugin(LlmRuntime);
-    await ctx.plugin(SessionStore);
-    await ctx.plugin(SessionProjectionRegistry);
+    await installSessionSupport(ctx);
     await ctx.plugin(SessionTitleService, {
       fallbackMaxWords: 5,
       fallbackMaxBytes: 80,
@@ -583,7 +581,7 @@ test('end-to-end title generation records token stats into TitleStatsStore and l
       preset: 'default',
     });
 
-    const session = ctx.sessions.create(SessionId('e2e-session'), {
+    const session = await createSession(ctx, SessionId('e2e-session'), {
       meta: { createdAt: Date.now() },
     });
     session.append('turn/start', { turn: 1 });
@@ -1214,8 +1212,7 @@ test('native title generation usage is included in title statistics', async () =
     await ctx.plugin(DomainFacility);
     await ctx.plugin(MemorySettings);
     await ctx.plugin(LlmRuntime);
-    await ctx.plugin(SessionStore);
-    await ctx.plugin(SessionProjectionRegistry);
+    await installSessionSupport(ctx);
     await ctx.plugin(SessionTitleService, {
       fallbackMaxWords: 5,
       fallbackMaxBytes: 80,
@@ -1236,7 +1233,7 @@ test('native title generation usage is included in title statistics', async () =
     });
     ctx.settings.external({ enabled: false, active: 'default', templates: {} });
 
-    const session = ctx.sessions.create(SessionId('native-stats'), {
+    const session = await createSession(ctx, SessionId('native-stats'), {
       meta: { createdAt: Date.now() },
     });
     session.append('turn/start', { turn: 1 });
