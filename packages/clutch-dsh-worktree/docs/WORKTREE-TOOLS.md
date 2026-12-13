@@ -105,7 +105,7 @@ only fresh dispatch requires an active Worktree.
 
 Model discovery uses the native catalog, with optional provider filtering and reasoning efforts.
 An omitted dispatch model inherits the caller's effective selection. An unavailable route or effort
-fails before creation. The Session port installs creation-only outer `system-prompt/assemble` and
+fails before creation. In the legacy graph the Session port installs creation-only outer `system-prompt/assemble` and
 `agent/request` waterfalls on the new Agent. It does not append raw events or call native
 `selectModel`, which also saves the deployment default. Native `request/header` commits the actual
 route; the override is then disposed and native history owns restore. A native model change also
@@ -266,6 +266,15 @@ consume a report token. Automatic startup and inbox discovery log confirmed iden
 denials (`ToolAuthorizationError` or Manager `SESSION_CWD_MISMATCH`) for that Agent alone.
 Explicit activation, binding and execution still surface denials. Cancellation and disposal
 stop admission. Actual registration conflicts still fail the optional module.
+
+The settings controller in `packages/api/settings-controller/src/models.ts` owns
+`modelController.catalog()`. The task port looks up the active controller with
+`ctx.get('modelController')` on each call, so late mounts and reloads work independently
+of tool registration. `clutch_list_models` returns provider failures and omits UI badges.
+Only a Session with no recorded selection falls back to the catalog default after a successful
+cold read. Dashboard baseline tasks use that default directly. All dispatch paths check the
+selected provider, model and effort against the catalog and call `llm.resolveCallConfig`
+before creating a Session. A failed provider does not block other providers.
 
 Current model configuration uses `agent.model.select` before step preparation, and inheritance
 reads `agent.model.current` or cold `pending/lastUsed` projections. This native Session-local

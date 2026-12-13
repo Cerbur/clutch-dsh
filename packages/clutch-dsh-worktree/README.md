@@ -150,7 +150,10 @@ find Sessions, and send follow-up messages. For example:
 > Create a Worktree for the login fix, delegate the implementation and tests to its own Session,
 > and report the result here.
 
-Delegated Sessions receive result reporting by default; other tools need explicit activation.
+Delegated tasks inherit the current Session's model and reasoning effort. You can also ask
+for a different available model. If the selection is unavailable, no task Session is created.
+
+Delegated Sessions receive result reporting by default. Other tools need explicit activation.
 Reports return to the delegating Session. A stopped or interrupted Agent may not report, and
 an idle Session does not mean success. The **Agent steer** strip above the recipient's input
 shows delivery status, not task completion. Preferences affect future activation; tools already

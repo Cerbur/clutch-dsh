@@ -298,13 +298,20 @@ Agent 工具启用状态属于当前运行时，重启后需重新执行指令�
 ```bash
 node --test test/worktree-tools.test.mjs test/worktree-tool-session.test.mjs test/worktree-tool-changes.test.mjs
 node --test test/worktree-tool-schema.test.mjs
+DSH_NATIVE_SOURCE=/path/to/built/deepseek-harness node --test test/native-model-dispatch.test.mjs
 ```
 
 工具实现集中在 `src/tool/`，每个工具一个文件，随主 package 通过 TypeScript 正常构建。
 原生命令入口与 `systemPrompt.assemble({ scope: agent })` 集成测试验证调用方六个工具及执行方回报工具进入
 模型请求，并验证普通任务委派指导的作用域。Host 模块需重新构建后重载或重启；页面刷新无法替换服务端已载入的模块。
 
-工具 Session port 通过原生 `sessionQuery` 读取冷历史，通过原生 `llm` resolver 验证模型，
+派发回归使用已构建的 rc.1 源码、临时 Git checkout、原生 SessionController、ModelController、
+AgentLoop、Tools、JSONL 持久化与 SessionQuery。测试用受控的 Workspace、管理器和 LLM adapter
+检查目录服务晚加载、卸载与重挂、模型校验失败时的 Session 数量、子会话首个请求及 Dashboard 合并去重。
+测试解析器让 Forge 与原生图共用同一份 SessionStore，避免重复加载带私有字段的类。
+
+工具 Session port 通过原生 `sessionQuery` 读取冷历史，按需读取 settings-controller 的
+`modelController.catalog()` 并通过原生 `llm` resolver 验证模型，
 通过新 Agent 的 `agent.model.select()` 持久化 Session 专属模型选择；不调用会写部署默认值的 `selectModel`。
 仅 legacy fixture 使用请求/提示词 waterfall 临时覆盖，并在原生 `request/header` 后卸载 hook。
 模型选择、取消、参数纠错、旧 Session 单项容错、跨 Workspace 拒绝和有界结果推送均有

@@ -416,12 +416,16 @@ with Magpie Responses / GPT-6.1-Sol; it does not enable strict sampling. Endpoin
 the field need their own adapter compatibility configuration.
 
 `model` is `{ provider, model, reasoningEffort? }`. Omission inherits the calling Session's
-effective selection, including reasoning effort; no catalog lookup is required for that default.
+effective selection, including reasoning effort. The caller can omit a separate `clutch_list_models` call.
 When the user specifies a different model or asks to choose one for the task, discover supported
 routes with `clutch_list_models` if enabled and pass the selected object explicitly.
 Unknown routes require discovery or user clarification, never invented ids or a deployment-default fallback.
-An unavailable model or effort fails before creating a Session. Initial
-model routing does not save the deployment default. Current DSH records the selection through
+The Host checks both inherited and explicit selections against the live catalog and LLM configuration.
+Dashboard merge and rebase tasks use the deployment default with the same checks.
+If the catalog, selected provider, model or effort is unavailable, creation stops before a Session
+exists. Retry after restoring availability or correcting the selection. If a later failure returns a
+Session ID, repair that Session instead of dispatching again.
+Initial routing leaves the deployment default unchanged. Current DSH records the selection through
 the new Session's native model owner before the first step, so it survives restart even before
 the first request. Older hosts retain the runtime-only override until the first request header;
 restarting those hosts before that request discards the override. Native Session model changes take precedence.

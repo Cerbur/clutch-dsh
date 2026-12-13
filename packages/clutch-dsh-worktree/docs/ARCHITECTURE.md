@@ -149,8 +149,12 @@ Local/Main 与 Worktree 的独立配置可在执行前自动注入所选能力�
 由 `workingDirectory.set` 进入 Worktree，然后 `bindSession`；目录发布与绑定成功后才允许任务输入。
 浏览器 `createWorktreeSession`、Agent 派发与 Dashboard 同步复用同一个创建 module，
 不直接修改 Session header、事件或权限；只有旧注入 adapter 保留 cwd 创建兼容 seam。
-模型省略时继承调用 Session 的有效 provider/model/effort，显式模型通过原生目录和 LLM
-resolver 验证。旧图中 Host 使用新 Agent 的原生 `system-prompt/assemble` 与 `agent/request`
+模型省略时继承调用 Session 的有效 provider/model/effort。rc.1 的模型目录属于 settings-controller，
+Host 在每次读取时通过 `ctx.get('modelController')` 获取当前服务并调用 `catalog()`。
+目录服务晚加载或重载不影响其余工具。模型发现、冷 Session 无选择时的默认值和 Dashboard
+基线任务共用该入口。继承、显式选择和基线任务的部署默认模型均在创建前通过目录与
+`llm.resolveCallConfig` 校验。目录服务缺失或所选提供商失败时返回错误。
+新 Session 通过 `agent.model.select` 保存自身选择。旧图中 Host 使用新 Agent 的原生 `system-prompt/assemble` 与 `agent/request`
 外层 waterfall 配置首个请求，不调用会保存部署默认值的 `selectModel`，不直接 append
 Session 事件。DSH 记录 `request/header` 后撤销该路由覆盖，由原生历史恢复模型；首个请求前
 覆盖仅存在于内存。用户原生 `model/selection` 也立即撤销覆盖。可选标题走原生 rename，

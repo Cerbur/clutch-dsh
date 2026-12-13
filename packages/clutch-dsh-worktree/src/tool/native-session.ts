@@ -23,6 +23,7 @@ export interface ToolModelCatalog {
     readonly models: readonly {
       readonly id: string;
       readonly name: string;
+      readonly description?: string;
       readonly reasoning?: {
         readonly efforts: readonly { readonly id: string; readonly name: string }[];
         readonly defaultEffort?: string;
@@ -77,6 +78,7 @@ export interface WorktreeToolSessionPort {
 export function createWorktreeToolSessionPort(ctx: Context, forge?: ForgeSessionGate): WorktreeToolSessionPort {
   const native = ctx as unknown as NativeContext;
   const controller = ctx.get('sessionController') as NativeSessionController;
+  const tasks = createNativeTaskSessionPort(ctx, forge);
   const relay = createAgentRelaySender({
     getAgent: (id) => native.agents.get(id),
     resolveAgent: async (id) => {
@@ -165,7 +167,7 @@ export function createWorktreeToolSessionPort(ctx: Context, forge?: ForgeSession
       signal.throwIfAborted();
       return result.agent;
     },
-    ...createNativeTaskSessionPort(ctx, forge),
+    ...tasks,
     sendAgentMessage: (input, signal) => relay.send(input, signal),
     snapshot,
     currentModel: async (sessionId, signal) => {
@@ -190,7 +192,9 @@ export function createWorktreeToolSessionPort(ctx: Context, forge?: ForgeSession
             : { reasoningEffort }),
         };
       }
-      return { ...(await controller.modelCatalog()).default };
+      const catalog = await tasks.modelCatalog();
+      signal.throwIfAborted();
+      return { ...catalog.default };
     },
     subscribe: (sessionIds, changed) => {
       const ids = new Set(sessionIds);
