@@ -1,5 +1,8 @@
 {
   "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "preserveSymlinks": true
+  },
   "include": ["src/client/**/*.ts", "src/client/**/*.tsx"],
   "exclude": []
 }

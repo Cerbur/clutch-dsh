@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { LlmAdapter, createUserMessage } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { foldSessionTitle } from '@deepseek-ai/dsh-session-title';
+import { createSession, restoreSession } from './support/session-context.mjs';
 
 const { AbortController } = globalThis;
 
@@ -21,6 +22,7 @@ export const inject = [
   'sessions',
   'sessionTitle',
   'settings',
+  'sessionData',
   'sessionPersistence',
 ];
 
@@ -79,13 +81,23 @@ export function apply(ctx) {
           } finally {
             await reader.close();
           }
+          const restored = await restoreSession(ctx, SessionId('title-matrix-session'));
+          assert.equal(ctx.sessions.get(restored.id), restored);
+          assert.equal(ctx.sessionTitle.get(restored)?.title, 'Refreshed title');
+          assert.equal(adapter.calls.length, 0);
           assert.equal((await ctx.get('titleRemote').getStats(signal)).totalCalls, 0);
           assert.equal((await ctx.get('titleRemote').getDiagnostics(signal)).totalIncidents, 0);
+          const entry = ctx.settings.describe().find((item) => item.ns === 'clutch-dsh-title');
+          assert.equal(entry.value.repairAttempts, 3);
+          await settings([set('repairAttempts', 2)]);
           await publishReport(
             process.env.DSH_TITLE_COMPAT_REPORT,
             JSON.stringify({
               ok: true,
-              checks: ['server restart restores title and persisted resets'],
+              checks: [
+                'server restart restores title and persisted resets',
+                're-entering the stored session restores the projected title without a model call',
+              ],
             }),
           );
           return;
@@ -102,7 +114,7 @@ export function apply(ctx) {
         });
         await settings([set('enabled', true), set('active', 'default')]);
         await check('automatic structured generation and exact request record', async () => {
-          session = ctx.sessions.create(SessionId('title-matrix-session'), {
+          session = await createSession(ctx, SessionId('title-matrix-session'), {
             meta: { createdAt: Date.UTC(2026, 8, 3, 16), cwd: process.cwd() },
           });
           session.append('turn/start', { turn: 1 });
@@ -182,13 +194,7 @@ export function apply(ctx) {
         });
         await check('native persistence accepts and reloads title request records', async () => {
           session.append('turn/end', { turn: 1, reason: { kind: 'completed' } });
-          const handle = await ctx.sessionPersistence.create(session.header);
-          try {
-            await handle.append(session.snapshotEvents());
-            await handle.flush();
-          } finally {
-            await handle.close();
-          }
+          assert.equal(await ctx.sessions.flush(session), true);
           const reader = await ctx.sessionPersistence.open(session.id, 'read');
           try {
             const persisted = await reader.read();

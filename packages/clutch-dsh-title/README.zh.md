@@ -64,7 +64,7 @@ pnpm dsh web
 1. 使用 dsh web 启动 DSH Web。
 2. 打开设置 → 会话标题。
 3. 保持使用标题模板开启，选择一行并点击激活。
-4. 创建新的 Session，或对已有 Session 使用 DSH 原生的标题刷新操作。
+4. 创建新的 Session 并发送首条消息，生成标题。
 
 新设置文件默认选中只读的 default 模板。新选择的格式不会改写已有标题，除非 DSH 显式
 生成或刷新标题。
@@ -107,8 +107,9 @@ llm-text。保存时会先校验 YAML 和字段定义，校验通过后模板才
 
 ### 刷新 / 重新生成标题
 
-使用 DSH 原生的 Session 标题刷新操作，显式再次运行当前 provider。刷新使用当前模板和
-Session 原始的 createdAt，因此仅刷新标题不会改变日期字段。
+在侧边栏打开会话菜单，选择「重命名」即可手动指定并固定标题。如果宿主提供标题刷新操作，
+刷新时会再次运行当前 provider，并使用 Session 原始的 createdAt。
+DSH `dsh-v0.3.0-rc.1` 的标准 Web 侧边栏提供「重命名」，没有标题刷新操作。
 
 ### 关闭自定义标题
 
@@ -171,15 +172,15 @@ warning。诊断读取失败时，面板会显示错误，并禁用重置操作�
 
 ## 配置
 
-模板设置仍以 DSH profile 中的 `clutch-dsh-title` 条目为键。DSH 0.1.6 及更早版本将其保存在
-`$DSH_HOME/settings.yaml`；DSH `dsh-v0.2.1-rc.2` 将相同的启用状态、当前模板和模板映射保存为
-活动 Web profile `cordis.yml` 中的 volatile 字段。DSH 的一次性设置导入器会将已有
-`$DSH_HOME/settings.yaml` 区段迁入 profile，并将旧文件重命名为 `settings.yaml.imported`。
+DSH 根据活动 profile 和覆盖配置确定 `clutch-dsh-title` 条目的生效值。
+在标准 Web profile 中，设置页将启用状态、当前模板、模板定义和重试次数写入
+`$DSH_HOME/profiles/web/cordis.patch.yml`。如果 `$DSH_HOME/cordis.patch.yml`
+已经覆盖了该条目的配置，DSH 会更新这份共享的 Home patch，保留 profile patch 不变。
 
-DSH 通常将 `~/.dsh` 用作 `$DSH_HOME`，但 source of truth 取决于 DSH 版本，始终是 DSH 配置而非
-写死的 home 路径。package 不使用 browser storage，也不使用 `clutch.yaml`。通过外部方式修改
-source-of-truth 设置后，DSH 的重新加载路径会读取这些修改。非法模板条目会继续显示在设置中，
-便于修复，而不会被静默丢弃。
+DSH 的一次性导入器会迁移
+`$DSH_HOME/settings.yaml` 中的旧设置，并将旧文件重命名为 `settings.yaml.imported`。
+DSH 通常将 `~/.dsh` 用作 `$DSH_HOME`。插件不使用浏览器存储或 `clutch.yaml`。
+从外部编辑 patch 文件后，DSH 会在重新加载时读取修改。无效模板会保留在设置页，便于修复。
 
 profile 配置和设置 → 会话标题可以设置：
 
@@ -222,17 +223,17 @@ profile 配置和设置 → 会话标题可以设置：
   @deepseek-ai/dsh-client-ui-slots、@deepseek-ai/dsh-client-ui-primitives、
   @deepseek-ai/dsh-llm、@deepseek-ai/dsh-session、@deepseek-ai/dsh-session-title、
   @deepseek-ai/dsh-session-title-llm、@deepseek-ai/dsh-timeout 和
-  @deepseek-ai/dsh-util-values，全部要求 >=0.2.1-rc.1。
-- Cordis：@deepseek-ai/cordis ^4.0.5。
-- 运行 DSH `dsh-v0.2.1-rc.2` 需要 Node.js `^22.19.0 || >=24.0.0`。
+  @deepseek-ai/dsh-util-values。DSH peer 范围以 `package.json` 中的 `>=0.3.0-rc.1` 为准。
+- Cordis：@deepseek-ai/cordis `^4.2.0`。
+- 使用所选 DSH 宿主支持的 Node.js 版本。DSH `dsh-v0.3.0-rc.1` 要求 `^24.22.3 || >=26.13.1`。
 - Profile：提供 package 所声明的 session、session-title、LLM、settings、storage、remote
   和 browser settings service 的 DSH Web profile。
 
 ### 兼容性
 
-本包要求 DSH `dsh-v0.2.1-rc.1` 或更高版本，已在 `dsh-v0.2.1-rc.1` 和 `dsh-v0.2.1-rc.2`
-上通过自动化回归矩阵；更早的 DSH 需要使用与其兼容的插件版本。
-DSH 现在将标题执行与 provider 各自的提示词和输出策略分开。模型路由无效、reasoning effort
+最低支持 DSH `dsh-v0.3.0-rc.1`。更早的宿主需要使用旧版插件。
+请使用包含 Session Store 和持久化 SessionData 服务的标准 Web profile。
+DSH 将标题执行与 provider 各自的提示词和输出策略分开。模型路由无效、reasoning effort
 不受支持或模型元数据解析失败时，会在记录或发起标题模型请求之前 fallback。自定义字段提取和
 修复会记录实际发给模型的 reasoning effort。关闭模板后，使用首条 prompt 的纯文本策略，
 输出上限为 64 token，并选择模型支持的最低 reasoning effort；请求仍归属于实际注册的
@@ -241,14 +242,16 @@ DSH 现在将标题执行与 provider 各自的提示词和输出策略分开。
 通过 Cordis 配置提供的 template 和 fields 仍然兼容。当这些值来自 profile 配置时，设置页面
 会将它们显示为可编辑的 legacy 行。当前设置模板管理器和 legacy 配置使用相同的校验规则。
 
-本插件的字段提取包装消息使用 DSH 原生的 `dsh-session-title-llm` 消息来源类型，以满足会话重新加载时的
-format v4 关系校验，同时记录 `clutch-dsh-title` 作为标题提供者。DSH 0.1.7 还将旧 settings 注册 API
-替换为 profile 中的 volatile Config 字段；同一标题编辑器继续使用这些字段，并由 DSH 在 profile 迁移时导入旧 settings。
+本插件的字段提取包装消息使用 DSH 原生的 `dsh-session-title-llm` 消息来源类型，以便 DSH 在会话重新加载时
+校验请求。记录的标题提供者为 `clutch-dsh-title`。
 
 模型路由和可选的 reasoning 设置属于 profile 级配置，不属于模板字段设置。请保持 DSH 默认
 title provider 关闭，也不要将第二个 title provider 与本 package 组合。
 
 ## 开发
+
+使用 `package.json` 声明的 pnpm 版本，以及 DSH 宿主支持的 Node.js 版本。
+客户端编译器保留 pnpm 依赖链接，确保包含多个宿主版本的 workspace 使用本包 DSH 基线对应的浏览器类型声明。
 
 在 workspace 根目录构建、类型检查和测试：
 
@@ -258,17 +261,25 @@ pnpm --filter @cerbur/clutch-dsh-title build
 pnpm --filter @cerbur/clutch-dsh-title test
 ```
 
-针对本地所有 `dsh-v0.2.1-rc.*` 标签运行隔离的 RC 回归矩阵：
+针对本地不低于最低支持版本的 `dsh-v*` RC 和 alpha 标签运行隔离的预发布回归矩阵：
 
 ```bash
 pnpm --filter @cerbur/clutch-dsh-title test:compat --dsh-source /absolute/path/to/deepseek-harness
 ```
 
-矩阵会在临时 workspace 中安装各 RC 已发布的 CLI 和开发依赖，按仓库锁文件固定非 DSH 的直接
-依赖，并使用确定性模型 adapter 执行干净构建、完整 package 测试、typecheck 及真实 Web、Session
+矩阵会在临时 workspace 中安装各版本已发布的 CLI 和 DSH 开发依赖。Cordis 及其 Loader/Include
+使用所选 CLI 声明的框架依赖，其他非 DSH 直接依赖按仓库锁文件固定，并使用确定性模型 adapter
+执行干净构建、完整 package 测试、typecheck 及真实 Web、Session
 持久化和 RPC 检查。命令会输出保存各版本日志和 `results.json` 的目录。
-也可以用 `--versions 0.2.1-rc.1,0.2.1-rc.2` 替代 `--dsh-source` 来显式选择版本。
-现有 checkout、开发依赖固定版本和 DSH profile 均会保留。
+也可以显式选择精确的 RC 和 alpha 版本：
+
+```bash
+pnpm --filter @cerbur/clutch-dsh-title test:compat --versions 0.3.0-rc.1
+```
+
+测试会挂载宿主的 `dsh-session-store`、`dsh-session-data-persisted`、会话投影和 agent 服务。
+插件使用宿主已有的服务。矩阵保留现有 checkout、开发依赖固定版本和 DSH profile。
+矩阵自动检查 bundle 交付和客户端注册，不执行交互式浏览器 UI 测试。
 
 package 特有的发布参数和源码安装限制见
 [docs/RELEASING.md](docs/RELEASING.md)。面向用户的发布历史见
