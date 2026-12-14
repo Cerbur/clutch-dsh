@@ -1,5 +1,21 @@
 # @cerbur/clutch-dsh-title Release Log
 
+## 0.1.9 — 2026-12-14
+
+### 中文
+
+#### 优化
+
+- 将最低支持宿主提高至 DSH `0.3.0-rc.1`，同步 DSH peer 依赖范围为 `>=0.3.0-rc.1`、Cordis 为 `^4.2.0`，更早的宿主需使用旧版插件。
+- 完善 RC/alpha 版本选择与原生 Session Store、SessionData 持久化及设置覆盖回归验证，本轮实测 DSH `0.3.0-rc.1`。
+
+### English
+
+#### Improved
+
+- Raise the minimum supported host to DSH `0.3.0-rc.1`, align DSH peer dependencies to `>=0.3.0-rc.1` and Cordis to `^4.2.0`, and require an older plugin release for earlier hosts.
+- Improve RC/alpha version selection and regression coverage for native Session Store, SessionData persistence, and settings overrides, with DSH `0.3.0-rc.1` tested in this release cycle.
+
 ## 0.1.8 — 2026-11-18
 
 ### 中文
