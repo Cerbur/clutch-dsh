@@ -275,6 +275,9 @@ with this package.
 
 ## Development
 
+Use the pnpm version declared in `package.json` and a Node.js version supported by the DSH host.
+The client compiler preserves pnpm dependency links so browser declarations use this package's DSH baseline in a workspace containing multiple host versions.
+
 Build, type-check, and test the package from the workspace root:
 
 ```bash

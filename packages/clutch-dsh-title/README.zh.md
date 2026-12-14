@@ -250,6 +250,9 @@ title provider 关闭，也不要将第二个 title provider 与本 package 组�
 
 ## 开发
 
+使用 `package.json` 声明的 pnpm 版本，以及 DSH 宿主支持的 Node.js 版本。
+客户端编译器保留 pnpm 依赖链接，确保包含多个宿主版本的 workspace 使用本包 DSH 基线对应的浏览器类型声明。
+
 在 workspace 根目录构建、类型检查和测试：
 
 ```bash
