@@ -434,8 +434,8 @@ Provider 的既有隔离实现增加 create 分支，仍只持 Shard 锁：Manag
 后续写入继续走原仓库身份校验。
 
 完整原始 shard 按相同协议备份至 `$dshHome/clutch-dsh-worktree/create-quarantine/<sha256([workspaceId, operationId])>.json`。
-create 备份要求文件与父目录 fsync 全部成功，不使用普通 shard 的不支持平台回退；无法同步目录的文件系统继续阻断取消。
-验证已有备份后重新同步文件和目录，关闭「rename 已成功、目录 sync 失败」的重试窗口；备份失败绝不清 intent。
+create 备份要求文件 fsync 成功；目录打开或同步遇到 `EINVAL`、`ENOTSUP`、`EISDIR`、`EPERM` 时沿用普通 shard 的兼容回退，EIO 等其他失败仍阻断取消。
+验证已有备份后重新同步文件和目录，在支持目录同步的平台关闭「rename 已成功、目录 sync 失败」的重试窗口；备份失败绝不清 intent。
 经原子 shard mutation 只清精确 pending 及 operationId/worktreeId 同时匹配的 issues；不创建 active/cleaned 记录，
 不变更磁盘、分支、binding 或原生 Session。重启幂等重试仍验证备份身份；已有发布记录时不能谎称取消成功。
 Client 确认成功才解决原 report，定向刷新 Workspace 并保持 ready；失败复用事件通知，卸载后的失败以 retired 记载。

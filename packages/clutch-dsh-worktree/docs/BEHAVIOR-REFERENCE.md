@@ -897,8 +897,9 @@ Host retires the confirmation. Confirming saves the complete plugin index in
 `$dshHome/clutch-dsh-worktree/create-quarantine/` before cancelling only that intent.
 Files, branch, native Sessions and unrelated management facts remain intact; no active or
 cleaned Worktree record is fabricated. A stale ID, another Workspace, a different phase or
-conflicting managed record is rejected. A backup or required file/directory-sync failure keeps
-the journal blocked. The same confirmed request can be retried after restart. Success resolves
+conflicting managed record is rejected. A backup or file-sync failure keeps the journal blocked.
+Directory sync retains the sidecar's existing fallback for unsupported platforms; other directory
+I/O failures still block cancellation. The same confirmed request can be retried after restart. Success resolves
 the originating error and refreshes only that Workspace with existing ready content preserved;
 failure is recorded once, including failures arriving after the view closes. Retry creation with
 a different name; inspect or repair the retained checkout and branch separately. Automatic

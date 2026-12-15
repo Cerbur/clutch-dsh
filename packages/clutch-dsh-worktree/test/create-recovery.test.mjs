@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, execFile } from 'node:child_process';
 import process from 'node:process';
+import { syncBuiltinESMExports } from 'node:module';
 import { promisify } from 'node:util';
 import { URL } from 'node:url';
 import fs from 'node:fs/promises';
@@ -141,8 +142,8 @@ test('cancel preserves sibling facts, native Sessions and unrelated issues; stal
   assert.deepEqual(await f.sidecar.read(workspaceId), replacement);
 });
 
-for (const failAt of [1, 2]) {
-  test('create quarantine file fsync failure ' + failAt + ' preserves journal and restarts safely', { timeout: 15_000 }, async t => {
+for (const code of ['EIO', 'EINVAL', 'ENOTSUP', 'EISDIR', 'EPERM']) for (const failAt of [1, 2]) {
+  test('create quarantine file fsync ' + code + ' failure ' + failAt + ' preserves journal and restarts safely', { timeout: 15_000 }, async t => {
     const f = await fixture(t);
     const pending = await partialCreate(f);
     const file = f.sidecar.getShardPath(workspaceId);
@@ -153,7 +154,7 @@ for (const failAt of [1, 2]) {
     const sync = prototype.sync;
     let count = 0;
     const mock = t.mock.method(prototype, 'sync', async function () {
-      if ((await this.stat()).isFile() && ++count === failAt) throw Object.assign(new Error('injected EIO'), { code: 'EIO' });
+      if ((await this.stat()).isFile() && ++count === failAt) throw Object.assign(new Error('injected ' + code), { code });
       return sync.call(this);
     });
     await assert.rejects(cancel(f.client, pending.id), { code: 'SIDECAR_UNAVAILABLE' });
@@ -364,27 +365,54 @@ test('a stale cancellation waiting behind a failed replacement create cannot ret
 
 
 
-for (const code of ['EPERM', 'EINVAL']) test('create backup directory sync ' + code + ' fails closed even when ordinary sidecar sync permits a platform fallback', { timeout: 15_000 }, async t => {
+for (const code of ['EINVAL', 'ENOTSUP', 'EISDIR', 'EPERM']) for (const stage of ['open', 'sync']) for (const existingBackup of [false, true]) test('create backup directory ' + stage + ' ' + code + ' permits cancellation with ' + (existingBackup ? 'verified existing' : 'new') + ' backup', { timeout: 15_000 }, async t => {
   const f = await fixture(t);
   const pending = await partialCreate(f);
   const file = f.sidecar.getShardPath(workspaceId);
   const raw = await readFile(file, 'utf8');
+  if (existingBackup) {
+    await cancel(f.client, pending.id);
+    await writeFile(file, raw); // Retry with the exact original intent and its verified backup.
+  }
   const handle = await open(file, 'r');
   const prototype = Object.getPrototypeOf(handle);
   await handle.close();
   const sync = prototype.sync;
-  const mock = t.mock.method(prototype, 'sync', async function () {
-    const info = await this.stat();
-    if (info.isDirectory()) {
-      const dir = await stat(path.join(f.dshHome, 'clutch-dsh-worktree', 'create-quarantine')).catch(() => undefined);
-      if (dir?.ino === info.ino && dir?.dev === info.dev) throw Object.assign(new Error('directory sync refused'), { code });
-    }
+  let directoryFailures = 0;
+  let fileSyncs = 0;
+  const syncMock = t.mock.method(prototype, 'sync', async function () {
+    if ((await this.stat()).isDirectory()) {
+      if (stage === 'sync') {
+        directoryFailures++;
+        throw Object.assign(new Error('directory sync unsupported'), { code });
+      }
+    } else fileSyncs++;
     return sync.call(this);
   });
-  await assert.rejects(cancel(f.client, pending.id), { code: 'SIDECAR_UNAVAILABLE' });
-  assert.equal(await readFile(file, 'utf8'), raw);
-  mock.mock.restore();
+  const openOriginal = fs.open;
+  const mock = t.mock.method(fs, 'open', async (target, ...args) => {
+    if (stage === 'open' && args[0] === 'r' && (await stat(target)).isDirectory()) {
+      directoryFailures++;
+      throw Object.assign(new Error('directory open unsupported'), { code });
+    }
+    return openOriginal(target, ...args);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
   await cancel(f.client, pending.id);
+  assert.equal(directoryFailures, 3); // Plugin root, quarantine root and published Workspace shard.
+  assert.equal(fileSyncs, 2); // Backup and replacement shard remain strictly file-synced.
+  assert.equal((await backups(f))[0].text, raw);
+  assert.equal((await f.sidecar.read(workspaceId)).pendingOperation, undefined);
+  mock.mock.restore();
+  syncBuiltinESMExports();
+  syncMock.mock.restore();
+  const after = await f.sidecar.read(workspaceId);
+  await cancel(f.client, pending.id);
+  assert.deepEqual(await f.sidecar.read(workspaceId), after);
+  await f.create('after-platform-fallback');
+  assert.equal(await readFile(path.join(pending.targetPath, 'valuable.txt'), 'utf8'), 'must survive\n');
+  assert.equal(git(f.workspaceRoot, ['rev-parse', pending.branch]).trim(), pending.baseCommit);
 });
 
 const cancel = (manager, id, extra = {}) => manager.recoverWorktrees({ workspaceId, quarantineOperationId: id, quarantineConfirmed: true, ...extra });

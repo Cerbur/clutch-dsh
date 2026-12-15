@@ -139,25 +139,25 @@ export class SidecarPersistence {
       // A prior rename may have succeeded before a directory-sync failure.
       try {
         await syncFile(backupPath);
-        await syncDirectory(quarantineRoot, { required: kind === 'create-worktree' });
-        await syncDirectory(this.pluginRoot, { required: kind === 'create-worktree' });
+        await syncDirectory(quarantineRoot);
+        await syncDirectory(this.pluginRoot);
       } catch (error) {
         throw providerError('SIDECAR_UNAVAILABLE', 'Unable to sync quarantine backup', { workspaceId, operationId, backupPath, cause: String(error) });
       }
     }
     if (!backup) {
       // Preserve the complete original shard, including acquisition facts and bindings.
-      // Backup must be durable before the journal is retired; fsync errors are fatal.
+      // File fsync must succeed before retiring the journal; directory sync uses platform fallback.
       const temporaryPath = `${backupPath}.${randomUUID()}.tmp`;
       try {
         await mkdir(quarantineRoot, { recursive: true });
-        await syncDirectory(this.pluginRoot, { required: kind === 'create-worktree' });
+        await syncDirectory(this.pluginRoot);
         const raw = await readFile(this.getShardPath(workspaceId), 'utf8');
         await writeFile(temporaryPath, raw, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
         await syncFile(temporaryPath);
         lock.assertHeld();
         await rename(temporaryPath, backupPath);
-        await syncDirectory(quarantineRoot, { required: kind === 'create-worktree' });
+        await syncDirectory(quarantineRoot);
       } catch (error) {
         throw providerError('SIDECAR_UNAVAILABLE', 'Unable to persist pending-operation quarantine backup', { workspaceId, operationId, backupPath, cause: String(error) });
       } finally {
