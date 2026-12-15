@@ -16,6 +16,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client';
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client';
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client';
 import type {} from '@deepseek-ai/dsh-client-ui-session/client';
+import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client';
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client';
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client';
 import type { WorktreeLocaleKey } from './locales.js';
@@ -27,9 +28,15 @@ import { RestartToast } from './surface/components/RestartToast.js';
 import { WorktreeHeaderContext } from './context/WorktreeContext.js';
 import { switchViewMode } from './view/view-mode-dispatch.js';
 import { IconDashboard } from './dashboard/dashboard-icon.js';
-import { WorktreePopover } from './dashboard/WorktreePopover.js';
+import {
+  WorktreeSessionSection,
+  WorktreeSectionSource,
+  type WorktreeSectionDialog,
+  type WorktreeSectionDialogsProps,
+} from './dashboard/WorktreeSessionSection.js';
+import { createSessionPanelResources } from './dashboard/session-panel-resources.js';
 import { DashboardHeaderAction } from './dashboard/DashboardHeaderAction.js';
-import type { DashboardSelection } from './dashboard/dashboard-selection.js';
+import type { DashboardRecord, DashboardSelection } from './dashboard/dashboard-selection.js';
 import { createWorkspaceDirectoryFlow } from './view/workspace-directory-flow.js';
 import { WorktreeOverlay } from './overlay/WorktreeOverlay.js';
 import type { WorktreeSurfaceInjected } from './surface/types.js';
@@ -217,6 +224,9 @@ export function apply(ctx: Context): void {
   });
   const restartNotice = new RestartNotice((signal) => manager.probeHost(signal));
   const dashboardStore = createSnapshotStore<DashboardSelection | undefined>(undefined);
+  const sectionDialogStore = createSnapshotStore<WorktreeSectionDialog | undefined>(undefined);
+  let sectionDialogToken = 0;
+  ctx.effect(() => () => sectionDialogStore.set(undefined), 'clutch-dsh-worktree: Session section dialogs');
   const sessions = clientSessions(ctx);
   const nativeChangesScreen = () => {
     try {
@@ -264,19 +274,22 @@ export function apply(ctx: Context): void {
   });
   ctx.effect(() => () => forgeBase.dispose(), 'clutch-dsh-worktree: Forge Base bridge cleanup');
   const syncBase: NonNullable<Parameters<typeof createNativeChangesNavigation>[0]['syncBase']> =
-    async (record, sessionId, address, isCurrent, signal, baseBranch) => {
+    async (record, sessionId, address, isCurrent, signal, baseBranch, scope) => {
       const result = await syncNativeForgeBase(forgeBase, manager, {
         workspaceId: record.workspaceId, worktreeId: record.worktreeId,
-        sessionId, address, baseBranch, isCurrent, signal,
+        sessionId, address, baseBranch, scope, isCurrent, signal,
       });
-      console.info('[Worktree native Diff]', JSON.stringify({ phase: 'base-sync', result }));
+      console.info('[Worktree native Diff]', JSON.stringify({ phase: 'base-sync', scope: scope ?? 'branch', result }));
     };
-  // Popover clicks never activate Forge or select a different Session.
-  const popoverNativeChanges = createNativeChangesNavigation({
+  // Session-section clicks never activate Forge or select a different Session.
+  // Opening the right sidebar can narrow the gutter and unmount a docked Session panel,
+  // so post-open Forge scope/base sync stays authorized while the same Session stays open without Dashboard.
+  const sectionNativeChanges = createNativeChangesNavigation({
     manager, screen: nativeChangesScreen, sidebar: nativeChangesSidebar,
     openSession: () => {}, syncBase,
+    syncAuthority: () => dashboardStore.getSnapshot() === undefined,
   });
-  ctx.effect(() => () => popoverNativeChanges.dispose(), 'clutch-dsh-worktree: popover native Changes cleanup');
+  ctx.effect(() => () => sectionNativeChanges.dispose(), 'clutch-dsh-worktree: Session section native Changes cleanup');
   const nativeChanges = createNativeChangesNavigation({
     manager,
     syncBase,
@@ -621,38 +634,67 @@ export function apply(ctx: Context): void {
     ),
   );
 
-  slots.inject('conversation.session.header.utilities', () =>
+  const sectionResources = createSessionPanelResources(manager, viewReader, toolChanges.subscribe);
+  ctx.effect(() => {
+    const offReset = ctx.on('connection/reset', () => sectionResources.reset());
+    return () => {
+      offReset();
+      sectionResources.dispose();
+    };
+  }, 'clutch-dsh-worktree: Session section resources');
+  const openSectionDialog = (kind: WorktreeSectionDialog['kind'], record: import('../contract/index.js').WorktreeRecord): void => {
+    sectionDialogStore.set({ kind, record, token: ++sectionDialogToken });
+  };
+  slots.inject('conversation.session.panel.section', () =>
     slots.register({
-      name: 'conversation.session.header.utilities',
-      id: 'clutch-dsh-worktree-popover', order: -9, locale: WORKTREE_NS,
+      name: 'conversation.session.panel.section',
+      id: 'clutch-dsh-worktree',
+      order: 150,
+      locale: WORKTREE_NS,
+      label: () => ctx.locale.bind(WORKTREE_NS)('section.title'),
       inject: () => ({
-        hooks: { worktreeContext: contextProjection.store },
-        openDashboard: openDashboardForSession,
-        manager, viewReader, dashboardStore, subscribeChanges: toolChanges.subscribe,
-        openNativeChanges: (record: import('../contract/index.js').WorktreeRecord,
-          sessionId: string, isCurrent: () => boolean) =>
-          popoverNativeChanges.open(record, [], () => isCurrent() &&
-            dashboardStore.getSnapshot() === undefined && nativeChangesScreen().sessionId === sessionId),
+        manager: sectionResources.manager,
+        resources: sectionResources,
+        viewReader,
+        dashboardStore,
+        dialogStore: sectionDialogStore,
+        openBaselineEditor: (record: import('../contract/index.js').WorktreeRecord) =>
+          openSectionDialog('baseline', record),
+        openBaselineSync: (record: import('../contract/index.js').WorktreeRecord) =>
+          openSectionDialog('sync', record),
+        openNativeChanges: (record: DashboardRecord,
+          sessionId: string, isCurrent: () => boolean, scope: 'branch' | 'uncommitted' = 'branch') => {
+          if (nativeChangesScreen().sessionId !== sessionId) return Promise.resolve('unavailable' as const);
+          return sectionNativeChanges.open(record, [], () => isCurrent() &&
+            dashboardStore.getSnapshot() === undefined && nativeChangesScreen().sessionId === sessionId,
+            undefined, undefined, scope === 'uncommitted'
+              ? { scope: 'uncommitted' }
+              : { baseBranch: record.baseBranch, scope: 'branch' });
+        },
         refreshContext: (workspaceId: string) => contextProjection.invalidate(workspaceId),
-        createSession: (record: import('../contract/index.js').WorktreeRecord, isCurrent: () => boolean) =>
-          worktreeSessionConnector.create({ workspaceId: record.workspaceId, worktreeId: record.worktreeId,
-            cwd: record.absolutePath }, async () => {
-            if (!isCurrent()) throw new Error('Popover Session changed before navigation');
-          }),
         openSession: (_workspaceId: string, sessionId: string) =>
           openWorktreeSession(ctx.uiWorkspace, sessions, sessionId as SessionId),
         expand: (sessionId: string, tab: 'overview' | 'git', workspaceId: string, worktreeId: string) => {
-          const snapshot = contextProjection.store.getSnapshot();
-          if (snapshot.status !== 'ready' || snapshot.sessionId !== sessionId || snapshot.value.kind === 'none') return;
-          if (snapshot.value.workspaceId !== workspaceId ||
-            (snapshot.value.kind === 'main' ? 'main' : snapshot.value.worktreeId) !== worktreeId) return;
+          const view = viewReader.peek?.(workspaceId);
+          if (!view || !view.knownSessionIds?.includes(sessionId)) return false;
+          const binding = view.bindings.find(item => item.sessionId === sessionId);
+          if (worktreeId === 'main' ? binding !== undefined :
+            binding?.status !== 'active' || binding.workspaceId !== workspaceId || binding.worktreeId !== worktreeId) return false;
+          ctx.layout.selectPanel(null);
           switchViewMode('worktree');
-          dashboardStore.set({ workspaceId: snapshot.value.workspaceId,
-            worktreeId: snapshot.value.kind === 'main' ? 'main' : snapshot.value.worktreeId,
-            sessionId, initialTab: tab });
+          dashboardStore.set({ workspaceId, worktreeId, sessionId, initialTab: tab });
+          return true;
         },
       }),
-    }, WorktreePopover),
+    }, WorktreeSessionSection),
+  );
+  slots.inject('conversation.session.panel.section.actions', () =>
+    slots.register({
+      name: 'conversation.session.panel.section.actions',
+      key: 'clutch-dsh-worktree',
+      locale: WORKTREE_NS,
+      inject: () => ({ resources: sectionResources }),
+    }, WorktreeSectionSource),
   );
 
   slots.inject('shell.overlay', () =>
@@ -666,9 +708,18 @@ export function apply(ctx: Context): void {
         inject: (): WorktreeSurfaceInjected & {
           mountWorkspaceSidebar: typeof mountWorkspaceSidebar;
           cancelDirectoryFlow: typeof directoryFlow.cancel;
+          sectionDialogs: Omit<WorktreeSectionDialogsProps, 't'>;
           hooks: { worktreeContext: typeof contextProjection.store; workspaceDirectoryFlow: typeof directoryFlow.store };
         } => ({
           mountWorkspaceSidebar,
+          sectionDialogs: {
+            dialogStore: sectionDialogStore,
+            manager: sectionResources.manager,
+            resources: sectionResources,
+            refreshContext: (workspaceId: string) => contextProjection.invalidate(workspaceId),
+            openSession: (_workspaceId: string, sessionId: string) =>
+              openWorktreeSession(ctx.uiWorkspace, sessions, sessionId as SessionId),
+          },
           available: true,
           dashboardLayout: ctx.layout,
           currentSessionDirectory: () => nativeChangesScreen(),

@@ -1,4 +1,4 @@
-import { Button, SegmentedTabs, Switch, Tag } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Button, SegmentedTabs, Tag } from '@deepseek-ai/dsh-client-ui-primitives';
 import { useId, useState, useSyncExternalStore } from 'react';
 import type { WorktreeTranslate } from '../surface/types.js';
 import { formatWorktreeViewError } from '../view/worktree-error-copy.js';
@@ -7,7 +7,6 @@ import styles from './settings.css';
 import { ToolSettings } from './ToolSettings.js';
 import type { WorktreeToolSettingsManager } from '../../contract/tool-settings.js';
 import { PluginAttribution } from '../PluginAttribution.js';
-import { readPopoverAutoOpen, setPopoverAutoOpen, subscribePopoverAutoOpen } from '../dashboard/popover-preference.js';
 
 export function WorktreeSettings({
   t,
@@ -69,7 +68,6 @@ export function WorktreeSettings({
       >
         {tab === 'general' ? (
           <>
-            <PanelAutoOpen t={t} />
             <ToolSettings manager={manager} scope={{ kind: 'general' }} t={t} />
           </>
         ) : (
@@ -164,30 +162,6 @@ export function WorktreeSettings({
             </div>
           </>
         )}
-      </div>
-    </section>
-  );
-}
-
-/** Session-header panel preference; browser-local like the per-Session markers. */
-function PanelAutoOpen({ t }: { readonly t: WorktreeTranslate }) {
-  const autoOpen = useSyncExternalStore(
-    subscribePopoverAutoOpen,
-    readPopoverAutoOpen,
-    readPopoverAutoOpen,
-  );
-  return (
-    <section className={styles.toolSettings} data-worktree-panel-preference>
-      <div className={styles.toolHeader}>
-        <div>
-          <h3>{t('settings.panelAutoOpen')}</h3>
-          <p>{t('settings.panelAutoOpenHint')}</p>
-        </div>
-        <Switch
-          label={t('settings.panelAutoOpen')}
-          checked={autoOpen}
-          onChange={(open) => setPopoverAutoOpen(open)}
-        />
       </div>
     </section>
   );

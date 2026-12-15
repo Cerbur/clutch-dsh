@@ -386,7 +386,7 @@ utilities are hidden.
 The renderer supplies the same Session instance; the adapter never calls handle.create(),
 uses private registry fields, or replaces Forge's component. Only an authorized open
 requests synchronization of the canonical branch ref selected in Dashboard's Git tab (including Main),
-or the saved Worktree Base for popover clicks. An explicit empty Dashboard selection never falls back
+or the saved Worktree Base for Session-section clicks. An explicit empty Dashboard selection never falls back
 to the saved Base. Changing Base or unmounting the Git panel retires the pending click. It pins the active local tab,
 waits at most 1.5 seconds for its native byTab bucket, then calls scoped/based once.
 Before entering the bridge, both entry paths resolve a short selected branch through
@@ -683,7 +683,7 @@ the Dashboard record's `absolutePath`, never probes the operating system, and fa
 protocol link when no application is available or a Host request fails. The selected application is remembered
 only in current-page memory; after a refresh, the first available application is used.
 
-The list, dialogs, popover and Dashboard report structured errors and recovery actions to
+The list, dialogs, Session section and Dashboard report structured errors and recovery actions to
 `notification-center` from the operation's failure handler. Each call gets a unique report ID
 and is recorded in arrival order through FIFO microtasks. Recovery registration happens separately
 after React commits. A successful retry can resolve its report ID directly. Recovery attaches controls to an existing ID and cannot create a diagnostic or toast.
@@ -1029,114 +1029,66 @@ Writes use expected values, disable concurrent edits, and preserve saved content
 Retry reloads the latest selection. Configuration changes do not invalidate Workspace projections.
 
 
-## Current Session popover
+## Current Session section
 
-`PluginAttribution` supplies this popover's footer, the Dashboard footer, the label beside the Worktree settings title, and the label beside the entry guide's dismiss button.
-The Dashboard footer replaces the former baseline-sync task hint with the same compact 8px label.
-It reuses native MenuSurface material and locale copy, with a body portal clamped to
-the viewport above the parent surface. Hover, click and focus open the card; leaving
-either trigger or card schedules dismissal after 200ms, cancelled by re-entry or focus.
-Timers are cancelled on dismissal and unmount. The card link includes a decorative
-GitHub icon; only the popover footer has a divider. Outside pointer/focus and Escape dismiss it. Capture-phase
-Escape dismisses only the child and restores trigger focus; explicit Tab routing
-keeps the portaled link next to its trigger in keyboard navigation. Parent closure or
-Session replacement unmounts the card. This is a UI-only extension of the historical
-client plan; it adds no service contract, stored facts or refreshes.
+`dashboard/WorktreeSessionSection.tsx` registers `conversation.session.panel.section` with stable
+id `clutch-dsh-worktree`, order 150 and a locale-bound label thunk
+`() => ctx.locale.bind(WORKTREE_NS)('section.title')` resolved through DSH's `resolveSlotLabel`.
+Its title-bar actions (`WorktreeSectionSource`) register in
+`conversation.session.panel.section.actions` keyed by that id with `locale: WORKTREE_NS` and the
+shared `sectionResources`: a compact borderless Refresh button right beside the **Worktree** title
+(synchronized per mounted `<section>` element via `sectionResources`, remaining visible on hover
+away from DSH's right-edge drag handle while hiding during drags and collapse) and the trailing
+`from @cerbur/clutch-dsh-worktree` attribution badge (`PluginAttribution`, with a bubble-phase
+`pointerdown` guard on the portaled card for narrow overlays). The public
+`SessionPanelSectionOwnerProps` supplies `presentation` and `dismissOverlay()`; no internal
+component type or activities service is used. Native `data-session-panel-row` / `data-row-part`
+markers own theme, row geometry and truncation. Because official Environment rows already display
+the checkout/Worktree name, managed Worktrees render four icon-led rows (`worktree → baseline`,
+Ahead / Behind, Committed changes, Uncommitted changes) with an always-visible borderless
+baseline-edit button in `[data-row-part="trailing"]`; Local/Main renders only the icon-led
+Uncommitted changes row. No extra card, portal, placement, focus, Escape handler or panel toggle
+remains.
 
-`dashboard/WorktreePopover.tsx` registers through the public
-`conversation.session.header.utilities` slot (before native More, not a guaranteed
-right-sidebar-toggle sibling). It owns only visibility, focus and a scoped read lifetime.
-`popover-target.ts` selects the current Session's same-Workspace active binding;
-Main requires an explicit Main context. Missing directories and detached relations
-never fall back to a different checkout.
+The section resolves Workspace membership with its session-scoped `sessionId` and `useWorkspaces`
+(keeping loading placeholders while the native Workspace snapshot is pending), then resolves its
+own context from the existing shared ViewReader without consuming the global header context
+projection. Identity replacement remounts its content. Target selection retains same-Workspace
+binding, detached and missing-directory semantics. Ready facts remain during refresh; Local only
+reads working-tree files. Baseline editing and synchronization reuse `WorktreeBaselineEditor` and
+`useWorktreeBaselineSync` through `WorktreeSectionDialogs` hosted in `WorktreeOverlay`
+(`shell.overlay`), so opening either dialog calls `dismissOverlay()` and survives the official
+overlay's outside-pointer dismissal without modifying DSH core. Dashboard and native Diff retain the
+same operations; navigation calls `dismissOverlay()` only after opening another surface. Both
+Committed changes (`branch` scope synced to saved Base) and Uncommitted changes (`uncommitted` scope
+comparing against `HEAD`, resetting any foreign branch head via `actions.headed(tabId, null)` when
+available, for both Worktrees and Local/Main) still require the live current Session, Host directory
+validation and ready Forge, cannot activate Forge or switch Sessions, and fall back to
+**Git & Changes** when unavailable or invoked from a secondary Chat view.
 
-The popover uses the entry-owned ViewReader and tool-change subscription. Pending
-same-target reads preserve content; generation guards discard stale completions.
-The panel has an independent title/three-row layout, reusing the Git overview
-reader, metric values and baseline editor without mounting compact Dashboard.
-The committed metric uses an entry-owned native navigation instance without Forge activation
-or Session selection. Only the live current Session is authorized by Host. Closing the
-popover, opening Dashboard or changing Session invalidates pending navigation. Unavailable
-Forge or failed verification falls back to Dashboard; stale/Session-switching results do not
-navigate. Successful opens attempt the saved-Base bridge described above.
-The native MenuSurface supplies the same glass material as the activity panel, including
-reduced-transparency preferences; the panel adds rounded corners and a light shadow.
-The native material retains its frosted backdrop. Container animations must only translate:
-opacity/filter on the parent isolates the material backdrop and exposes sharp text underneath.
-Entry animation releases its transform when finished rather than retaining a compositing layer.
-The header toggle owns visibility; conversation pointer/focus changes keep it open.
-Placement uses the triggering utility's native conversation header, verified by its
-`data-conversation-header-leading` marker. Its right edge and bottom (including view tabs)
-define a 12px inset; ResizeObserver and window resize/scroll keep the panel inside the Session
-column as sidebars and viewport dimensions change. Missing geometry hides the panel;
-neither the trigger coordinates nor private native classes are placement anchors.
-The browser-local `clutch-dsh-worktree.popover-preference` record stores the complete
-`{ autoOpen, markers }` pair. Auto-open defaults to on, with up to ten Session overrides
-(oldest first): closing adds a marker with auto-open on; opening adds one with it off.
-Returning to the default removes the marker. Changing the default clears the markers.
-`popover-preference.ts` exposes one stable default-plus-markers snapshot to prevent transient
-visibility changes and read/watch restarts. Local writes and other windows' auto/marker/clear
-storage events update mounted panels and Settings. Subscriptions are released on unmount.
-If storage access fails, the complete pair stays in memory for the rest of the page lifetime;
-reload reads persisted preferences again. No partial stored pair overrides that fallback.
-Every change uses one `setItem` to atomically publish the entire pair, without updating or
-deleting the legacy keys. Before that record exists, readers accept the legacy
-`popover-auto-open` and `popover-closed-sessions` keys (including arrays and tagged markers).
-Migration reads check for a newly published record again after reading the old keys; once
-present, the record is authoritative. Concurrent publications use the last complete write.
-The header submits `setPopoverSessionOpened(sessionId, opened)`, so the module derives markers
-and publishes with the same default. Callers never pass markers calculated from an old default.
-Malformed marker JSON is treated as an empty list without discarding a valid saved default
-or disabling later storage updates.
-Automatic opening never takes focus. Escape closes the current Session's panel using the same override rules. The panel subscribes
-to the entry-owned Dashboard selection store: any open Dashboard suppresses the portal without
-overwriting the preference. The owning AppFrame's open mobile drawer
-(`data-sidebar-drawer` without `data-sidebar-collapsed`) also suppresses the portal,
-its reads and its Escape handler. Collapsing the drawer restores the current Session's
-preference without moving focus. Only the reload icon remains in the header, switching to
-the native loading icon for the entire Workspace-plus-Git read. The title uses regular 12px
-text; uncommitted changes precede a divider, then the same-size worktree-to-baseline heading,
-ahead/behind and committed changes. Both headings share the same typography class.
-Entry slides from the right in 180ms; exit slides right in 160ms, with animationend cleanup
-and a 220ms fallback. Closing immediately disables reads, subscriptions and timers; the retained
-exit content is inert and aria-hidden. Dashboard removes it immediately. Reopening cancels
-the exit cleanup and refreshes Workspace before resuming Git reads. Reduced motion skips exit retention.
-Trailing refresh/edit controls share
-a 28px border-box, 14px glyph and 1px row inset (22px glyph inset including panel padding).
-These constants and the alignment contract live in the popover CSS; its class names are
-prefixed to avoid collisions in the package-wide CSS namespace.
-Title, Worktree name and baseline name use native clipped-only, body-portaled Tooltips
-with a 360px width cap and keyboard focus support. Baseline text retains its natural
-width up to half the names area; the Worktree name takes the remaining space, while
-the arrow and pencil keep their fixed sizes.
-Initial reads use stationary placeholders inside these
-fixed-height rows. Refresh keeps ready values; no loading paragraph or sidebar action is mounted.
-Mounted content owns a Git watch lease via the existing Connection adapter's startGitWatch,
-watchGitChanges and stopGitWatch endpoints, plus a 60-second fallback interval. Only
-changed revisions invalidate its Workspace. Events during reads queue one follow-up;
-fallback ticks skip pending reads. Each notification wait ends within five seconds without
-reading Git on empty responses. Deactivation on close, or unmounting on Dashboard entry or Session replacement,
-aborts the wait, releases the lease and clears fallback/retry timers. Transport failures
-retry registration after 60 seconds; lost clients expire on Host after 15 seconds.
-Native fs.watch registration has no ready barrier. Host schedules one reconciliation
-revision one second after registration, merging any pending debounce; stop/dispose clears
-that timer. Client no longer refreshes immediately on the start response. This bounds
-the observed startup gap without claiming reliable event delivery or replacing the 60s fallback.
-Tool notifications reuse the monitor's existing invalidation, including when queued during
-Git reads; filesystem events still request invalidation. The popover's read lifetime stops
-the shared reader's current-generation follow-up loop without aborting another consumer's
-in-flight request. Git history continuations check their effect lifetime before file fan-out.
-Local uses only the working-tree row and reads live files directly without comparison history.
-Managed Worktrees reuse `WorktreeBaselineEditor` in icon-only mode on the comparison heading;
-the same modal owns loading, Fetch, expected-baseline validation and failure handling. Saving
-updates the current projection and invalidates only its Workspace context.
-Committed/uncommitted rows navigate to the full Dashboard Git tab. Ahead/behind opens
-the shared `useWorktreeBaselineSync` dialog directly, retaining strategy selection,
-idempotent request identity, partial-failure diagnostics and stale-navigation guards.
-It requires an active healthy record, a named baseline and a fresh readable comparison;
-refreshing/failed reads disable both opening and confirmation. No behind-positive gate
-is required for this row, matching the full Dashboard sync action.
-Git overview refreshes retain same-baseline ready metrics; changed baselines cannot reuse
-comparison evidence.
+`session-section-lifecycle.ts` observes public ancestor `hidden`, `data-section-collapsed` and
+`data-session-panel-motion` attributes (deduplicating repeated transitions). Verified official
+sections stay mounted while collapsed; the exit animation also retains mounted content. The observer
+pauses reads/watches/polling on these states without measuring layout, managing visibility or
+modifying official preferences. Cleanup releases the observer and retires async continuations.
+Restoring native visibility revalidates the owning Workspace. Each content lifetime owns a
+cancellation signal for shared-reader follow-ups; local aborts are not logged as errors, while real
+current-generation failures after unmount/switch still report silently as `retired`. The existing
+Dashboard selection store pauses reads while Dashboard conceals the native center, without changing
+the official panel state. Git overview continuations check lifetime before fan-out and clear paused
+refresh flags so retry controls never deadlock.
 
-No additional Connection adapter, Git transport or persisted projection is introduced.
+`session-panel-resources.ts` is entry-owned: active Chat consumers share Workspace tool subscriptions
+and 60-second fallback timers, checkout watch leases and equivalent in-flight Git reads. Last release
+aborts notification waits, releases leases and clears timers; late watch registration releases its
+lease immediately, and disposal is idempotent against subsequent React unmounts. `connection/reset`
+restarts backed-off watches and revalidates active Workspaces immediately. Revision changes
+invalidate only the affected Workspace; tool events reuse the central invalidation. Busy fallback
+consumers skip polling; actual change events queue one follow-up. It wraps existing manager methods
+and adds neither transport nor persisted Git projection. The retired popover preference keys are
+ignored and preserved verbatim; no migration to or mutation of `dsh.sessionPanel.*` is performed.
+The automatic-open Settings control is removed.
+
+Official API/lifecycle evidence and manual verification limits are recorded in
+[`docs/DEVELOPMENT.md`](../../docs/DEVELOPMENT.md). This migration supersedes the historical
+current-Session popover UI plan; shared overlay facilities used by Dashboard/navigation remain.

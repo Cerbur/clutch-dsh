@@ -1019,6 +1019,8 @@ test('loads and disposes the Client entry through the DSH module handoff', async
     'conversation.input.dock',
     'conversation.session.header.actions',
     'conversation.session.header.utilities',
+    'conversation.session.panel.section',
+    'conversation.session.panel.section.actions',
     'settings.section',
     'shell.overlay',
   ]);
@@ -1034,6 +1036,8 @@ test('contributes context to the active Session title row and the Hero overlay',
     'conversation.input.dock',
     'conversation.session.header.actions',
     'conversation.session.header.utilities',
+    'conversation.session.panel.section',
+    'conversation.session.panel.section.actions',
     'settings.section',
     'shell.overlay',
   ]);
@@ -1072,14 +1076,26 @@ test('steer dock borrows only its scoped native Conversation source without RPC 
 });
 
 test('registers a quick Dashboard utility before the native More action', async () => {
-  const fixture = await loadClientEntry();
+  const fixture = await loadClientEntry({ rpc: { call: async (_channel, endpoint) => ({
+    ok: true, value: { ok: true, value: endpoint === 'worktreeManager/readWorkspaceNavigation'
+      ? { worktrees: [], bindings: [], checkout: { gitRootPath: '/tmp/workspace-current',
+        currentHead: { kind: 'branch', name: 'main', commit: 'a' } },
+        gitState: { ok: true, value: { currentBranch: 'main' } } }
+      : [] },
+  }) } });
   const header = fixture.registrationsById.get('clutch-dsh-worktree-dashboard-header');
   assert.ok(header);
   assert.equal(header.options.id, 'clutch-dsh-worktree-dashboard-header');
   assert.equal(header.options.order, -10);
-  const popover = fixture.registrationsById.get('clutch-dsh-worktree-popover');
-  assert.equal(popover.options.name, 'conversation.session.header.utilities');
-  assert.equal(popover.options.order, -9);
+  const section = fixture.registrationsById.get('clutch-dsh-worktree');
+  assert.equal(section.options.name, 'conversation.session.panel.section');
+  assert.equal(typeof section.options.label, 'function');
+  assert.equal(section.options.label(), 'Worktree');
+  assert.equal(section.options.order, 150);
+  const sectionAction = fixture.registrationsBySlot.get('conversation.session.panel.section.actions');
+  assert.equal(sectionAction.options.key, 'clutch-dsh-worktree');
+  assert.equal(sectionAction.options.locale, 'worktree');
+  assert.strictEqual(sectionAction.options.inject().resources, section.options.inject().resources);
 
   const injected = header.options.inject();
   const overlay = fixture.registrationsBySlot.get('shell.overlay').options.inject();
@@ -1108,13 +1124,21 @@ test('registers a quick Dashboard utility before the native More action', async 
     worktreeId: 'worktree-one',
     sessionId: 'session-current',
   });
-  const compact = popover.options.inject();
+  const compact = section.options.inject();
   assert.strictEqual(compact.viewReader, overlay.viewReader);
-  assert.strictEqual(compact.manager, overlay.manager);
-  compact.expand('session-current', 'git', 'workspace-current', 'worktree-one');
+  assert.notStrictEqual(compact.manager, overlay.manager);
+  assert.strictEqual(compact.manager.listBranches, overlay.manager.listBranches);
+  assert.strictEqual(compact.dialogStore, overlay.sectionDialogs.dialogStore);
+  await compact.viewReader.read('workspace-current');
+  assert.equal(compact.expand('session-current', 'git', 'workspace-current', 'main'), true);
   assert.equal(overlay.dashboardStore.getSnapshot().initialTab, 'git');
-  compact.expand('session-current', 'overview', 'workspace-current', 'wrong-target');
+  assert.equal(compact.expand('session-current', 'overview', 'workspace-current', 'wrong-target'), false);
   assert.equal(overlay.dashboardStore.getSnapshot().initialTab, 'git', 'mismatched identity cannot navigate');
+  const sampleRecord = { workspaceId: 'workspace-current', worktreeId: 'wt-1', branch: 'feat/a', baseBranch: 'main', absolutePath: '/tmp/wt-1', source: 'plugin', status: 'active' };
+  compact.openBaselineEditor(sampleRecord);
+  assert.equal(overlay.sectionDialogs.dialogStore.getSnapshot().kind, 'baseline');
+  compact.openBaselineSync(sampleRecord);
+  assert.equal(overlay.sectionDialogs.dialogStore.getSnapshot().kind, 'sync');
 
   for (const dispose of fixture.disposers.reverse()) dispose();
 });
@@ -1265,9 +1289,14 @@ test('disposes Client slot contributions through a real Cordis Client context', 
       call: async () => ({ ok: true, value: { ok: true, value: [] } }),
     },
   });
+  const dictionaries = new Map();
   ctx.provide('locale', {
-    register() {
-      return () => {};
+    register(namespace, entries) {
+      dictionaries.set(namespace, entries);
+      return () => dictionaries.delete(namespace);
+    },
+    bind(namespace) {
+      return (key) => dictionaries.get(namespace)?.en?.[key] ?? key;
     },
   });
   ctx.provide('sessions', {
@@ -1311,6 +1340,8 @@ test('disposes Client slot contributions through a real Cordis Client context', 
       children: {
         'conversation.session.header.actions': { kind: 'list', scope: 'session' },
         'conversation.session.header.utilities': { kind: 'list', scope: 'session' },
+        'conversation.session.panel.section': { kind: 'list', scope: 'session' },
+        'conversation.session.panel.section.actions': { kind: 'keyed', scope: 'session' },
         'sidebar.footer.action': { kind: 'list', scope: 'root' },
         'shell.overlay': { kind: 'list', scope: 'root' },
         'settings.section': { kind: 'list', scope: 'root' },
@@ -1364,7 +1395,10 @@ test('disposes Client slot contributions through a real Cordis Client context', 
     ]);
     assert.equal(ctx.slots.entries('conversation.session.header.actions').length, 1);
     assert.deepEqual(ctx.slots.entries('conversation.session.header.utilities').map((entry) => entry.options.id).sort(),
-      ['clutch-dsh-worktree-dashboard-header', 'clutch-dsh-worktree-popover']);
+      ['clutch-dsh-worktree-dashboard-header']);
+    assert.equal(ctx.slots.entries('conversation.session.panel.section').length, 1);
+    assert.equal(ctx.slots.entries('conversation.session.panel.section')[0].options.label(), 'Worktree');
+    assert.equal(ctx.slots.entries('conversation.session.panel.section.actions').length, 1);
     assert.equal(ctx.slots.entries('sidebar.footer.action').length, 0);
     assert.equal(ctx.slots.entries('settings.section').length, 1);
     assert.equal(ctx.slots.entries('shell.overlay').length, 3);
@@ -1373,6 +1407,8 @@ test('disposes Client slot contributions through a real Cordis Client context', 
     assert.equal(ctx.slots.entries('conversation.session.header.actions').length, 0);
     assert.equal(ctx.slots.entries('conversation.session.header.utilities').length, 0);
     assert.equal(ctx.slots.entries('sidebar.footer.action').length, 0);
+    assert.equal(ctx.slots.entries('conversation.session.panel.section').length, 0);
+    assert.equal(ctx.slots.entries('conversation.session.panel.section.actions').length, 0);
     assert.equal(ctx.slots.entries('settings.section').length, 0);
     assert.equal(ctx.slots.entries('shell.overlay').length, 0);
   } finally {

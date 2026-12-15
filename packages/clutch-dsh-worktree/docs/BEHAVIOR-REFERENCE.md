@@ -110,7 +110,7 @@ then the guide, then the drawer.
 While visible, the guide follows the entry when sidebar rows move. A fullscreen right panel
 that covers the entry closes the guide. The first display is remembered for the current page
 and, when browser storage is writable, across reloads.
-Next to **Got it**, hover over, focus, or click `from @cerbur/clutch-dsh-worktree` to open the same attribution card as the Session popover.
+Next to **Got it**, hover over, focus, or click `from @cerbur/clutch-dsh-worktree` to open the same attribution card as the Session panel's Worktree header, Dashboard footer, and Settings.
 The navigation inherits the native Sidebar material and transparency preferences. Dashboard
 remains an independent overlay opened explicitly from its existing actions.
 
@@ -494,81 +494,64 @@ binding retry still shows a toast. A successful bind clears the pending recovery
 
 ### Current Session Worktree panel
 
-The bottom of this panel, the Dashboard footer, and the right of the **Worktree** title in **Settings → Worktree** share a small gray
-`from @cerbur/clutch-dsh-worktree` label. Hover, click, or focus it to open
-the plugin information card. Tab reaches the highlighted plugin link, which opens
-the GitHub repository homepage in a new tab. A GitHub icon precedes the package name in the card.
-Leaving the label or card dismisses it after a short grace period, allowing the pointer
-to move between them. Click outside or press Escape to dismiss it without closing the
-Worktree panel. A divider separates the panel's compact attribution footer from its content.
+Open DSH's **Session panel** from the Session header. **Worktree** is a custom workspace-context
+section after Change requests by default; drag its native handle to reorder it, or click its native
+title to collapse it. DSH owns the toggle, docking/overlay layout, scrolling, focus, Escape,
+outside presses and animation. It is available in Chat views according to the official container's
+rules. There is no separate Worktree toggle, card shell, fixed panel size or automatic-open setting.
+The existing Dashboard shortcut stays in the Session header.
 
-Use **Worktree panel** in the Session header to open a compact panel without leaving the conversation.
-The public DSH utilities slot places it before the native More menu; the plugin cannot guarantee
-placement immediately beside the right-sidebar toggle. The existing Dashboard shortcut remains available.
+Because DSH's native **Environment** section already shows the checkout directory and Worktree
+identity, the **Worktree** section omits a duplicate Worktree-name row. The manual **Refresh**
+button sits directly beside the **Worktree** section title (visible while expanded and available for
+Worktrees, Local/Main, and degraded Workspace states, keeping its position even when DSH shows the
+right-edge drag handle for multiple movable sections). For managed Worktrees the section renders
+four icon-led rows in order: `worktree → baseline` (opening Dashboard Overview, with an
+always-visible baseline-edit icon button), **Ahead / Behind**, **Committed changes**, and
+**Uncommitted changes**. Names truncate within the official row width; clipped names have
+full-text tooltips. The pencil opens the existing baseline picker with branch loading, Fetch and
+conflict-checked saving. **Ahead / Behind** opens **Sync with Base** with Rebase/Merge confirmation;
+it requires a healthy active Worktree, a saved named baseline and a fresh readable comparison.
+Refreshing or unavailable comparisons disable synchronization. Confirmation creates an Agent task,
+not completed Git work. Both dialogs are hosted in the root overlay so narrow-window overlays
+dismiss cleanly through DSH's owner callback without closing an open modal on pointer clicks; docked
+panels stay visible.
+Both **Committed changes** and **Uncommitted changes** open native Diff in the right sidebar when
+the current Session's directory is verified and Forge is ready; otherwise (including from secondary
+Chat views) they open **Git & Changes**. Neither action enables Forge or switches Sessions.
+**Committed changes** syncs a compatible Forge view to the saved Worktree Base in branch scope
+(which includes uncommitted changes); **Uncommitted changes** (for both managed Worktrees and
+Local/Main) resets any foreign branch head to the Session's own checkout and switches Forge to
+`uncommitted` scope (comparing against `HEAD`, the latest commit). Unsupported views retain their
+choices. Opening another surface dismisses only an overlay through DSH's owner callback; the plugin
+never changes the docking preference. Local/Main Sessions show only the icon-led **Uncommitted
+changes** row (using the title-bar **Refresh** control) and no redundant status banner.
 
-The panel is a small glass surface inset 12px from the Session’s right edge and 12px below
-its header and view tabs. It follows Session resizing and sidebar changes, with a
-small, regular-weight Worktree title and a refresh icon aligned right. Refresh and baseline-edit
-icons align with the metric values; the title shares the comparison heading’s typography.
-Long names truncate with an ellipsis; hover or keyboard-focus a truncated name to read
-its full text in a wrapping tooltip. Short baseline names retain their space.
-Uncommitted changes come first; a divider separates the `worktree → baseline` heading and its ahead/behind
-and committed-change rows. Paths and sidebar buttons are omitted.
-Local Sessions show only uncommitted changes. For managed Worktrees, the pencil at the
-right of the comparison heading opens the existing baseline picker, with branch loading,
-Fetch and conflict-checked saving. Click **Ahead / Behind** to open the **Sync with Base**
-dialog and choose Rebase or Merge. A healthy active Worktree, saved named baseline and
-current readable comparison are required; refreshing or unavailable comparisons disable
-this action. Clicking only opens the dialog; confirming creates the native Agent task.
-The committed-change row opens the native Diff sidebar directly when Forge is ready,
-after verifying the current Session's directory. Otherwise it opens the full Git & Changes
-view; it never enables Forge or switches Sessions. On click, a compatible Forge view
-receives the saved Worktree Base and switches to branch scope; this includes uncommitted
-changes. Unsupported versions retain native choices. The uncommitted-change row opens
-the full Git & Changes view.
+Identity comes from the section's Session and its Workspace membership, including secondary Chat
+views, independently of the globally selected Session. Unbound, detached, missing-directory and
+read-failure states never borrow another checkout. Initial loading (including pending Workspace list
+startup) uses row placeholders; refresh keeps ready facts until new facts or an explicit target error
+arrives. Local reads only live files without adding a redundant status banner.
 
-The header button toggles the panel and highlights while open. **Settings → Worktree → General**
-offers **Open the Worktree panel automatically**, on by default. With it on, every Session starts
-open; with it off, every Session starts collapsed. The header button or Escape stores the opposite
-of the default as that Session's marker in localStorage, and returning to the default drops the
-marker. Only the 10 most recently marked Sessions are retained, so other Sessions follow the
-default. Changing the preference clears the markers, which describe the previous default.
-Mounted panels and the Settings switch also follow changes from another same-origin window,
-including clearing browser storage. The default and Session markers change together: a panel
-that remains open keeps its reads and listeners, and one that remains closed starts none.
-Even while another window saves a preference, readers see only the complete previous or
-complete next state. Simultaneous changes use the last successfully saved complete preference;
-a manual open or close is saved as the requested visibility, without reinterpreting old markers.
-If browser storage fails, manual toggles and Settings keep working for the current page;
-reload returns to the last successfully saved preferences.
-Invalid Session-marker data is ignored without changing the saved default. Corrected browser
-storage is read normally afterward.
-There is no close button; conversation clicks keep it visible.
-The panel is up to 256px wide, uses a frosted glass background with a light shadow and slides in from the right and out toward the right; reduced-motion
-preferences disable these animations. Reads and listeners stop immediately when closing,
-while the exit animation retains only the existing visual content.
-Opening the navigation drawer on a narrow screen hides the Summary until the drawer closes.
-The panel then follows the current Session preference without taking focus from navigation.
-Opening Dashboard or starting the right sidebar's fullscreen slide hides the Summary immediately.
-Escape in the right sidebar leaves focus and the Session's closed marker alone, including during the slide.
-If the Session mounts while covered, the Summary starts no Workspace reads, Git watches or polling.
-With Dashboard closed, the Summary follows the current Session's preference once the fullscreen
-sidebar finishes sliding out, or immediately when reduced motion skips the slide. Focus stays in
-place. A manually closed Summary stays closed. Resizing the window with the right
-sidebar already collapsed keeps an open Summary mounted with its current Git watch and polling timer.
-Refresh switches the icon to a loading indicator until both Workspace and Git
-reads finish. While visible, the panel refreshes on local file and Git metadata changes,
-with a 60-second polling fallback and a one-time reconciliation for changes missed while
-native watchers are starting. Closing it, opening Dashboard, or entering right-sidebar fullscreen
-releases the listeners and cancels both the startup reconciliation and the polling timer.
-Changes during pending reads are coalesced into one follow-up refresh.
-Shared tool notifications reuse the same Workspace read. After closing, entering Dashboard, or
-entering right-sidebar fullscreen, late responses cannot start further popover reads.
-Automatic and manual refresh preserve ready content while
-reading. Initial loading fills fixed-size placeholders in the
-same layout without loading text or changing the panel size. Main, unbound, detached,
-missing-directory and failed reads use the reserved status area or refresh-icon tooltip.
-Session creation remains in the full Dashboard.
+In the verified DSH version, collapsing a section keeps its content mounted under `hidden`.
+The plugin pauses Workspace reads, Git watches and 60-second fallback polling on collapse or panel
+exit or while Dashboard covers the native center, and releases them on unmount. Reopening revalidates
+only the owning Workspace; reconnecting restarts backed-off watches and revalidates active Workspaces
+immediately. A pending response cannot start follow-up reads after that consumer retires. Multiple
+Chat views share Workspace generations, equivalent in-flight Git reads and one watch per checkout;
+closing one leaves another visible consumer running. Changes during reads merge into one follow-up,
+tool notifications reuse central invalidation, and fallback ticks skip busy consumers. Native watch
+startup reconciliation and 60-second fallback cover missed events. Failures report structured
+notification events with their original identity; local follow-up cancellation is not logged as an
+error, while real retired failures remain in history silently.
+
+Legacy `clutch-dsh-worktree.popover-preference`, `clutch-dsh-worktree.popover-auto-open`,
+`clutch-dsh-worktree.popover-closed-sessions` and `clutch-dsh-worktree.popover-open` values
+are left untouched and ignored. They are not migrated into DSH's
+preferences. DSH alone reads/writes its panel preferences. The section title trailing slot shows
+the `from @cerbur/clutch-dsh-worktree` attribution badge (opening the shared plugin information
+card on hover, click, or focus, while yielding to DSH's native drag handle on hover when multiple
+movable sections are visible). Session creation remains in the full Dashboard.
 
 ### Open the Worktree Dashboard
 
@@ -711,7 +694,7 @@ incompatible state, resolution or initialization timeout, or a
 commit-only/ambiguous Base retain native behavior; choose the branch in Forge manually.
 Branch resolution results arriving at or after the 1.5-second deadline are ignored, including when the browser is busy.
 This also supports Local/Main with a selected branch. Selecting None or a commit-only Base keeps native behavior.
-Changing the selected Base or leaving the Git tab cancels a pending open. The popover still uses the saved Worktree Base. Forge branch scope includes
+Changing the selected Base or leaving the Git tab cancels a pending open. The Session panel Worktree section still uses the saved Worktree Base. Forge branch scope includes
 uncommitted changes, so its totals can differ from the committed-change row.
 For a Workspace inside a repository subdirectory, the native view compares the
 whole checkout containing that directory. The Dashboard's own Git view remains read-only; actions in
