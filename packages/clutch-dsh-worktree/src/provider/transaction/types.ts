@@ -35,8 +35,10 @@ export interface ImportWorktreeTransactionInput {
 
 export interface RecoverWorktreesInput {
   readonly workspaceId: string;
-  /** Explicitly abandon only this pending cleanup, preserving disk and a durable backup. */
+  /** Abandon only this pending intent, preserving disk and a durable backup. */
   readonly quarantineOperationId?: string;
+  /** Required literal true for create-intent cancellation after human confirmation. */
+  readonly quarantineConfirmed?: boolean;
   readonly workspaceRoot: string;
 }
 

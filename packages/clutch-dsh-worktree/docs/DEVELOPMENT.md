@@ -22,6 +22,22 @@ npm 与 DSH 展示的 package README 面向插件用户，保留功能、安装�
 
 ---
 
+## 未决创建恢复回归
+
+[未决创建恢复方案](PENDING-CREATE-RECOVERY.md) 记录安全取舍。构建后在本包运行：
+
+~~~bash
+node --test test/create-recovery.test.mjs test/archive-recovery.test.mjs test/client-create-quarantine.test.mjs test/client-branch-drift.test.mjs
+~~~
+
+创建回归在临时真实 Git 仓库通过生产事务诱发已建分支、目录残留、Git 注册消失的失败，
+再通过真实 Host JSON/Connection 接缝恢复与显式取消；覆盖保留内容、精确身份门禁、跨进程、
+文件及目录 fsync 故障（create 备份对不支持的目录同步也拒绝）、重启/幂等和有效 checkout 恢复。React 测试挂载实际 lifecycle hooks、
+确认弹窗与 mutation/notification 流程，仅替换原生 UI primitives，覆盖双语确认、取消、模式切换、
+成功定向刷新、失败和卸载后错误。它们不能替代 Desktop/Web 原生交互验收。
+不要对真实 profile/sidecar 或残留业务 checkout 注入故障，也不要为测试重启正在使用的 Host。
+全部下述 workspace/package 门禁仍须执行；本回归不修改 agent tool schema 或其人类决策规则。
+
 ## 1. 环境前置要求
 
 最低支持及验证基线均为 [dsh-v0.3.0-rc.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.1)

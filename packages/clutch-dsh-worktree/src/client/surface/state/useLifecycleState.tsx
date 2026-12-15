@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { WorktreeRecord } from '../../../contract/index.js';
 import { createWorktreeRefreshGuard } from '../../view/worktree-view.js';
 import type { WorktreeSurfaceProps } from '../types.js';
+import type { WorktreeViewError } from '../../view/worktree-view.js';
 import type { useSurfaceMutation } from '../actions/useSurfaceMutation.js';
 import type { useSurfaceSources } from './useSurfaceSources.js';
 
@@ -19,6 +20,7 @@ export function useLifecycleState({ props, source, mutation }: Input) {
   const [worktreeRemoval, setWorktreeRemoval] = useState<WorktreeRecord>();
   const [worktreeCleanDisk, setWorktreeCleanDisk] = useState<WorktreeRecord>();
   const [worktreeForget, setWorktreeForget] = useState<WorktreeRecord>();
+  const [pendingCreateQuarantine, setPendingCreateQuarantine] = useState<WorktreeViewError>();
   const cleanupGuard = useRef(createWorktreeRefreshGuard());
   const branchAdoptionGuard = useRef(createWorktreeRefreshGuard());
   useEffect(() => {
@@ -29,6 +31,7 @@ export function useLifecycleState({ props, source, mutation }: Input) {
   useEffect(() => {
     const guard = cleanupGuard.current;
     setActionPending(false);
+    setPendingCreateQuarantine(undefined);
     return () => guard.invalidate();
   }, [manager, mode, viewReader]);
   return {
@@ -40,6 +43,8 @@ export function useLifecycleState({ props, source, mutation }: Input) {
     setWorktreeCleanDisk,
     worktreeForget,
     setWorktreeForget,
+    pendingCreateQuarantine,
+    setPendingCreateQuarantine,
     cleanupGuard,
     branchAdoptionGuard,
   };

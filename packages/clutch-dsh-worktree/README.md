@@ -181,7 +181,10 @@ created before a later step failed, open or repair that Session before creating 
 
 For unresolved disk cleanup, try recovery first. When offered, **Keep files and cancel pending
 cleanup** cancels that cleanup request after backing up the plugin index; it keeps files and
-Sessions and does not claim cleanup succeeded. Error history clears on page refresh.
+Sessions and does not claim cleanup succeeded. For an interrupted creation that recovery cannot
+reconcile, **Keep files and branch and cancel creation** opens a confirmation. Confirming cancels
+only that creation request after a backup; the residual directory and branch remain. Retry with
+a different Worktree name, and inspect the retained files separately. Error history clears on page refresh.
 
 ## Requirements
 

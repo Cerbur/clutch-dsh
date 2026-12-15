@@ -404,13 +404,13 @@ Git 页只刷新历史，Fetch 返回列表直接更新其分支状态。Client 
 `details.quarantineOperationId`。Client 在报错与修复中提供「保留文件并取消未决清理」，
 显式调用 `recoverWorktrees({ workspaceId, quarantineOperationId })`。能力来自同一 Shard
 锁周期内的 journal；提交时重新校验精确 operation ID、类型、阶段及尚未完成清理的 archived 记录。
-旧请求不能取消后来的操作；create/remove journal 不适用此出口。
+旧请求不能取消后来的操作；remove journal 不适用此出口。create journal 通过下述独立确认门禁复用隔离机制。
 
 隔离仅持 Workspace Shard 跨进程锁，不获取 Repository 锁、不执行 Git 或探测目标路径，
-因为它只撤销清理意图，不确认 checkout 身份或完成清理。没有新增锁或改变原有锁顺序。
+因为它只撤销 intent，不确认 checkout 身份或完成清理。没有新增锁或改变原有锁顺序。
 `SidecarPersistence` 先把完整原始 shard 写入
 `$dshHome/clutch-dsh-worktree/cleanup-quarantine/<sha256([workspaceId, operationId])>.json`，
-临时文件模式 0600，可写句柄 fsync 成功后 rename 发布；目录 fsync 维持 best effort。
+临时文件模式 0600，可写句柄 fsync 成功后 rename 发布；目录 fsync 仅对既有不支持的系统错误采用兼容回退，EIO 等失败仍拒绝。
 随后经既有原子写入协议仅移除指定 pending 与同时匹配 operationId/worktreeId 的 recoveryIssue，
 revision 加一；所有其他记录、binding、仓库指纹、指令和 DSH 数据保持不变。
 不新增 Sidecar schema 字段，不写 `diskCleanup=completed`，不删除或重定向未知目录。
@@ -419,6 +419,30 @@ revision 加一；所有其他记录、binding、仓库指纹、指令和 DSH �
 成功取消后的重复请求（包括重启及跨进程）为无写入幂等结果。损坏备份、符号链接存储边界
 或不匹配的旧操作均 fail closed。普通恢复仍保留「路径缺失不等于清理已完成」的证据门禁。
 Workspace 本身的仓库身份冲突和无关 recoveryIssue 不被此操作清除。
+
+未决 create 的目录/分支残留同样会阻塞 Workspace；默认恢复仍只在精确有效 checkout 时 publish，
+或无分支歧义且路径不存在时清 pending，不自动放宽。普通恢复失败从同一锁周期的 journal 附加
+`quarantineOperationType: create-worktree`、operationId、目标路径与分支。Client 提供
+「保留文件与分支并取消创建」，先显示确认；提交使用同一 Remote/Contract 的
+`recoverWorktrees({ workspaceId, quarantineOperationId, quarantineConfirmed: true })`。
+Agent 工具 schema 没有变化，也不新增工具授权。
+
+Provider 的既有隔离实现增加 create 分支，仍只持 Shard 锁：Manage 先通过 DSH 确认当前 Workspace，
+持久化层再核对精确 ID、Workspace、create 类型、recovery-needed 阶段、shard/journal 仓库指纹一致，
+并拒绝已有对应 Worktree/binding 或相同管理路径。不探测目标路径、不运行 Git；这只撤销插件意图，
+不认证磁盘身份，故无需 Repository 锁。即使当前物理仓库已改变，也保留原 shard 指纹及所有无关 issues，
+后续写入继续走原仓库身份校验。
+
+完整原始 shard 按相同协议备份至 `$dshHome/clutch-dsh-worktree/create-quarantine/<sha256([workspaceId, operationId])>.json`。
+create 备份要求文件 fsync 成功；目录打开或同步遇到 `EINVAL`、`ENOTSUP`、`EISDIR`、`EPERM` 时沿用普通 shard 的兼容回退，EIO 等其他失败仍阻断取消。
+验证已有备份后重新同步文件和目录，在支持目录同步的平台关闭「rename 已成功、目录 sync 失败」的重试窗口；备份失败绝不清 intent。
+经原子 shard mutation 只清精确 pending 及 operationId/worktreeId 同时匹配的 issues；不创建 active/cleaned 记录，
+不变更磁盘、分支、binding 或原生 Session。重启幂等重试仍验证备份身份；已有发布记录时不能谎称取消成功。
+Client 确认成功才解决原 report，定向刷新 Workspace 并保持 ready；失败复用事件通知，卸载后的失败以 retired 记载。
+
+创建失败协调的结构化诊断保留原始有界 cause/causeCode、执行 phase、协调 stage、Git 适配器已有进程事实与
+目录/分支歧义；次级检查失败用 inspectionCause 单独表达；普通恢复检查同样保留底层 causeCode 与 Git 事实。关系 journal 不增加诊断或运行时投影字段。
+原始事故的 Git 失败触发原因仍待证据确认；详见 [未决创建恢复方案](PENDING-CREATE-RECOVERY.md)。
 
 2026-11 诊断修正了历史生命周期计划中「只能反复重试安全恢复」的不足：目录残留而 Git
 登记消失时，永久阻断来自单一 pending journal 的 Workspace 准入门禁，不能通过放宽物理身份
