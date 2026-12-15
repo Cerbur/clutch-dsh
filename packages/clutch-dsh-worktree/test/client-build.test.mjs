@@ -63,6 +63,41 @@ test('Client build bundles the published snapshot-store dependencies without Des
   assert.deepEqual(client.apply(), { count: 1 });
 });
 
+test('Client build updates an already-injected plugin style tag on reload', async (t) => {
+  const directory = await fixture(t, true);
+  await mkdir(path.join(directory, 'src/client'), { recursive: true });
+  await writeFile(path.join(directory, 'src/client/sample.css'), '.box { color: red; }\n');
+  await writeFile(path.join(directory, 'lib/client/entry.js'), `
+import styles from './sample.css';
+export const boxClass = styles.box;
+`);
+  await run(process.execPath, ['scripts/build-client.mjs'], { cwd: directory, timeout: 20000, maxBuffer: 1024 * 1024 });
+  const firstBundle = await readFile(path.join(directory, 'lib/client.js'), 'utf8');
+  await writeFile(path.join(directory, 'src/client/sample.css'), '.box { color: blue; border: 0; }\n');
+  await run(process.execPath, ['scripts/build-client.mjs'], { cwd: directory, timeout: 20000, maxBuffer: 1024 * 1024 });
+  const secondBundle = await readFile(path.join(directory, 'lib/client.js'), 'utf8');
+  const tags = new Map();
+  const fakeDocument = {
+    head: { appendChild: (tag) => tags.set(tag.dataset.pluginCss, tag) },
+    createElement: () => ({ dataset: {}, textContent: '' }),
+    querySelector: (selector) => {
+      const match = selector.match(/data-plugin-css="([^"]+)"/);
+      return match ? (tags.get(match[1]) ?? null) : null;
+    },
+  };
+  for (const bundle of [firstBundle, secondBundle]) {
+    const handoffs = [];
+    new Function('window', 'document', bundle)(
+      { __ModuleLoader__: { load: (handoff) => handoffs.push(handoff) } },
+      fakeDocument,
+    );
+    handoffs[0].factory(() => assert.fail('unexpected require'));
+  }
+  assert.equal(tags.size, 1);
+  const [styleTag] = [...tags.values()];
+  assert.match(styleTag.textContent, /color: blue; border: 0;/);
+});
+
 test('Client build rejects unresolved private dependencies instead of emitting unusable require calls', async (t) => {
   const directory = await fixture(t, false);
   await assert.rejects(
