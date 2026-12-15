@@ -35,6 +35,7 @@ import {
   type WorktreeSectionDialogsProps,
 } from './dashboard/WorktreeSessionSection.js';
 import { createSessionPanelResources } from './dashboard/session-panel-resources.js';
+import { createSessionPanelPreference } from './dashboard/session-panel-preference.js';
 import { DashboardHeaderAction } from './dashboard/DashboardHeaderAction.js';
 import type { DashboardRecord, DashboardSelection } from './dashboard/dashboard-selection.js';
 import { createWorkspaceDirectoryFlow } from './view/workspace-directory-flow.js';
@@ -391,6 +392,7 @@ export function apply(ctx: Context): void {
   );
   void contextProjection.refresh();
   const viewStore = createWorktreeViewStore();
+  const panelPreference = createSessionPanelPreference(createSnapshotStore);
   slots.inject('settings.section', () =>
     slots.register({
       name: 'settings.section',
@@ -398,7 +400,7 @@ export function apply(ctx: Context): void {
       order: 36,
       locale: WORKTREE_NS,
       label: () => ctx.locale.bind(WORKTREE_NS)('settings.title'),
-    }, (props) => createElement(WorktreeSettings, { ...props, manager })),
+    }, (props) => createElement(WorktreeSettings, { ...props, manager, panelPreference })),
   );
   ctx.effect(() => () => worktreeNotifications.dispose(), 'clutch-dsh-worktree: diagnostics cleanup');
   const expandState = createWorktreeExpandStateStore(createSnapshotStore);
@@ -654,6 +656,7 @@ export function apply(ctx: Context): void {
       label: () => ctx.locale.bind(WORKTREE_NS)('section.title'),
       inject: () => ({
         manager: sectionResources.manager,
+        panelPreference,
         resources: sectionResources,
         viewReader,
         dashboardStore,
@@ -693,7 +696,7 @@ export function apply(ctx: Context): void {
       name: 'conversation.session.panel.section.actions',
       key: 'clutch-dsh-worktree',
       locale: WORKTREE_NS,
-      inject: () => ({ resources: sectionResources }),
+      inject: () => ({ resources: sectionResources, panelPreference }),
     }, WorktreeSectionSource),
   );
 

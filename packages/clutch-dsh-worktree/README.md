@@ -119,6 +119,9 @@ Refresh, edit the baseline, sync with it, or open Dashboard, Git & Changes, or n
 the section. DSH controls docking, overlays, section collapse and ordering. The existing Dashboard
 shortcut remains available.
 
+To hide this section, turn off **Settings → Worktree → General → Show Worktree panel information**.
+It is on by default and remembered in this browser. Dashboard remains available.
+
 **Open native local changes** checks for a Session in the target directory first. If only another
 Session matches, the Dashboard switches to it; click again once it loads. If none matches,
 the Forge setting is left alone. If the current Session matches and Forge is off, DSH asks

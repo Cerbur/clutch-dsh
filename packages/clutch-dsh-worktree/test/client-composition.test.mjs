@@ -1143,6 +1143,23 @@ test('registers a quick Dashboard utility before the native More action', async 
   for (const dispose of fixture.disposers.reverse()) dispose();
 });
 
+test('General setting, section body and header share one visibility preference without changing Dashboard registration', async () => {
+  const fixture = await loadClientEntry();
+  try {
+    const settings = fixture.registrationsBySlot.get('settings.section');
+    const preference = settings.component({}).props.panelPreference;
+    const body = fixture.registrationsBySlot.get('conversation.session.panel.section');
+    const header = fixture.registrationsBySlot.get('conversation.session.panel.section.actions');
+    assert.strictEqual(body.options.inject().panelPreference, preference);
+    assert.strictEqual(header.options.inject().panelPreference, preference);
+    assert.equal(preference.getSnapshot(), true);
+    preference.setVisible(false);
+    assert.equal(body.options.inject().panelPreference.getSnapshot(), false);
+    assert.ok(fixture.registrationsById.get('clutch-dsh-worktree-dashboard-header'));
+    assert.ok(fixture.registrationsBySlot.get('shell.overlay'));
+  } finally { for (const dispose of fixture.disposers.reverse()) dispose(); }
+});
+
 test('shares one Worktree view reader between Context and Surface for one Client fiber', async () => {
   const pending = deferred();
   const calls = [];

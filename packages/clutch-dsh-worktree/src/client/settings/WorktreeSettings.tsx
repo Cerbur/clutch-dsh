@@ -1,4 +1,4 @@
-import { Button, SegmentedTabs, Tag } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Button, SegmentedTabs, Switch, Tag } from '@deepseek-ai/dsh-client-ui-primitives';
 import { useId, useState, useSyncExternalStore } from 'react';
 import type { WorktreeTranslate } from '../surface/types.js';
 import { formatWorktreeViewError } from '../view/worktree-error-copy.js';
@@ -7,16 +7,21 @@ import styles from './settings.css';
 import { ToolSettings } from './ToolSettings.js';
 import type { WorktreeToolSettingsManager } from '../../contract/tool-settings.js';
 import { PluginAttribution } from '../PluginAttribution.js';
+import type { SessionPanelPreference } from '../dashboard/session-panel-preference.js';
 
 export function WorktreeSettings({
   t,
   close,
   manager,
+  panelPreference,
 }: {
   readonly t: WorktreeTranslate;
   readonly close: () => void;
   readonly manager?: WorktreeToolSettingsManager;
+  readonly panelPreference?: SessionPanelPreference;
 }) {
+  const panelVisible = useSyncExternalStore(panelPreference?.subscribe ?? (() => () => {}),
+    panelPreference?.getSnapshot ?? (() => true));
   const entries = useSyncExternalStore(
     worktreeDiagnostics.subscribe,
     worktreeDiagnostics.getSnapshot,
@@ -68,6 +73,16 @@ export function WorktreeSettings({
       >
         {tab === 'general' ? (
           <>
+            {panelPreference && <section className={styles.toolSettings} data-worktree-panel-settings>
+              <div className={styles.toolHeader}>
+                <div>
+                  <div className={styles.toolTitle}><h3>{t('settings.sessionPanel')}</h3></div>
+                  <p>{t('settings.sessionPanelHint')}</p>
+                </div>
+                <Switch label={t('settings.sessionPanel')} checked={panelVisible}
+                  onChange={panelPreference.setVisible} />
+              </div>
+            </section>}
             <ToolSettings manager={manager} scope={{ kind: 'general' }} t={t} />
           </>
         ) : (

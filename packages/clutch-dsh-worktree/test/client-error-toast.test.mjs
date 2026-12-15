@@ -356,6 +356,35 @@ test('Settings renders contextual explanations, original diagnostics and safe re
   h.dispose();
 });
 
+test('General settings visibility switch controls the shared section preference in both languages', async () => {
+  const source = await readFile(new URL('../src/client/settings/WorktreeSettings.tsx', import.meta.url), 'utf8');
+  let visible = true;
+  const preference = { getSnapshot: () => visible, subscribe: () => () => {}, setVisible: value => { visible = value; } };
+  const h = hookHarness(source, {
+    '@deepseek-ai/dsh-client-ui-primitives': { Switch: 'switch', Button: 'button', SegmentedTabs: 'tabs', Tag: 'tag' },
+    '../view/worktree-error-copy.js': { formatWorktreeViewError },
+    './diagnostics.js': { worktreeDiagnostics: createWorktreeDiagnostics() },
+    './ToolSettings.js': { ToolSettings: 'ToolSettings' },
+    '../PluginAttribution.js': { PluginAttribution: 'PluginAttribution' },
+    './settings.css': { default: {} },
+  });
+  const input = { t: key => en[key], close() {}, panelPreference: preference };
+  try {
+    let node = h.render('WorktreeSettings', input);
+    let toggle = nodes(node).find(item => item.type === 'switch');
+    assert.equal(toggle.props.label, en['settings.sessionPanel']);
+    assert.equal(toggle.props.checked, true);
+    toggle.props.onChange(false);
+    node = h.render('WorktreeSettings', { ...input, t: key => zh[key] });
+    toggle = nodes(node).find(item => item.type === 'switch');
+    assert.equal(toggle.props.label, zh['settings.sessionPanel']);
+    assert.equal(toggle.props.checked, false);
+    assert.ok(nodes(node).some(item => item.type === 'ToolSettings'));
+    toggle.props.onChange(true);
+    assert.equal(visible, true);
+  } finally { h.dispose(); }
+});
+
 async function toolSettingsHarness(center = worktreeNotifications, timers) {
   const source = await readFile(new URL('../src/client/settings/ToolSettings.tsx', import.meta.url), 'utf8');
   return hookHarness(source, {

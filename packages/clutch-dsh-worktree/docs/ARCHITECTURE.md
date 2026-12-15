@@ -1195,7 +1195,12 @@ Git 只读命令保持 GIT_OPTIONAL_LOCKS=0，避免状态读取反复改写 ind
 订阅/轮询、checkout 监听和等价在途 Git 读取；单个消费者关闭不能取消其他消费者。
 读取期间的事件合并一次追读，工具通知不重复失效，轮询跳过忙碌消费者，ready 内容保持可见。
 迟到响应不得启动后续 Git 文件读取；本地追读取消不记虚假错误，真实退役失败仍按原上下文事件上报。没有第二 transport 或持久 projection。
-官方容器独占显示、定位、焦点、动画、Escape、折叠与排序。旧浮窗定位、遮挡检测、独立开关和
+官方容器独占面板显示、定位、焦点、动画、Escape、折叠与排序。Worktree 通用设置的
+「显示 Worktree 面板信息」默认开启，使用 entry 共享的 browser-local SnapshotStore，
+键为 `clutch-dsh-worktree.session-panel-visible`；只有显式 false 隐藏。关闭时正文与标题动作
+wrapper 返回 null，不挂载消费者；官方空正文接缝隐藏整个分栏，卸载释放读取、轮询和监听。
+恢复只在官方容器可见且展开时重验所属 Workspace，不改官方偏好或 Dashboard。
+旧浮窗定位、遮挡检测、独立浮窗开关和
 自动展开设置删除。遗留 `clutch-dsh-worktree.popover-*` 偏好保持原样但忽略，不迁移、不写入官方偏好。
 本项取代历史浮窗交互计划；Sidebar、Dashboard 和仍有调用者的 overlay 能力继续保留。
 

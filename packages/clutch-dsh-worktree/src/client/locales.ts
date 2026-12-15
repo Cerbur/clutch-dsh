@@ -1,6 +1,8 @@
 export const WORKTREE_NS = 'worktree' as const;
 
 export const zh = {
+  'settings.sessionPanel': '显示 Worktree 面板信息',
+  'settings.sessionPanelHint': '在会话面板中显示 Worktree 分栏。关闭后暂停该分栏的读取与监听，Dashboard 仍可使用。',
   'attribution.label': 'from {plugin}',
   'attribution.before': '组件来自插件 ',
   'attribution.after': '，欢迎提 issue or star，你的鼓励和批评对我们都很重要。',
@@ -528,6 +530,8 @@ export const zh = {
 export type WorktreeLocaleKey = keyof typeof zh;
 
 export const en = {
+  'settings.sessionPanel': 'Show Worktree panel information',
+  'settings.sessionPanelHint': 'Show the Worktree section in the Session panel. Turning it off pauses section reads and watches; Dashboard stays available.',
   'attribution.label': 'from {plugin}',
   'attribution.before': 'This component comes from the ',
   'attribution.after': ' plugin. Feel free to open an issue or leave a star—your encouragement and feedback mean a lot to us.',

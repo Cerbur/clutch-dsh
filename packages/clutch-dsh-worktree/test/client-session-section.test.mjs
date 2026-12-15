@@ -8,6 +8,8 @@ import * as jsx from 'react/jsx-runtime';
 import { createRoot } from 'react-dom/client';
 import { JSDOM } from 'jsdom';
 import ts from 'typescript';
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store';
+import { createSessionPanelPreference, SESSION_PANEL_PREFERENCE_KEY } from '../lib/client/dashboard/session-panel-preference.js';
 import { createSessionPanelResources } from '../lib/client/dashboard/session-panel-resources.js';
 import { observeSessionSection } from '../lib/client/dashboard/session-section-lifecycle.js';
 import { selectPopoverTarget } from '../lib/client/dashboard/popover-target.js';
@@ -51,6 +53,33 @@ const view = { workspaceId: 'w', worktrees: [record], branches: [], knownSession
   checkout: { gitRootPath: '/repo', currentHead: { kind: 'branch', name: 'main', commit: 'a' } },
   readiness: { status: 'ready' }, mainInstructions: '' };
 const history = { commits: [], truncated: false, ahead: 2, behind: 1 };
+
+test('section preference defaults on and persists an explicit false independently of native and retired preferences', () => {
+  const dom = new JSDOM('', { url: 'https://dsh.test' });
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: dom.window.localStorage });
+  try {
+    const storage = dom.window.localStorage;
+    storage.setItem('dsh.sessionPanel.pinned', 'false');
+    storage.setItem('dsh.sessionPanel.sectionOrder', '["environment","clutch-dsh-worktree"]');
+    storage.setItem('clutch-dsh-worktree.popover-open', 'false');
+    const initial = [...Object.entries(storage)];
+    const preference = createSessionPanelPreference(createSnapshotStore);
+    assert.equal(preference.getSnapshot(), true);
+    preference.setVisible(false);
+    assert.equal(storage.getItem(SESSION_PANEL_PREFERENCE_KEY), 'false');
+    assert.equal(createSessionPanelPreference(createSnapshotStore).getSnapshot(), false);
+    preference.setVisible(true);
+    assert.equal(createSessionPanelPreference(createSnapshotStore).getSnapshot(), true);
+    storage.setItem(SESSION_PANEL_PREFERENCE_KEY, 'null');
+    assert.equal(createSessionPanelPreference(createSnapshotStore).getSnapshot(), true);
+    for (const [key, value] of initial) assert.equal(storage.getItem(key), value);
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+    else delete globalThis.localStorage;
+    dom.window.close();
+  }
+});
 
 test('target semantics retain Workspace membership, detached and missing-directory gates', () => {
   assert.equal(selectPopoverTarget(view, 's').kind, 'worktree');
@@ -287,7 +316,7 @@ async function mountSection(options = {}) {
     await React.act(async () => {
       if ((options.views ?? 1) === 1) {
         headRoot.render(React.createElement(WorktreeSectionSource, {
-          sessionId: props.sessionId, resources, t: props.t,
+          sessionId: props.sessionId, resources, t: props.t, panelPreference: props.panelPreference,
         }));
         root.render(React.createElement('div', { 'data-chat-view': 0 },
           React.createElement(WorktreeSessionSection, props)));
@@ -297,7 +326,7 @@ async function mountSection(options = {}) {
           ...Array.from({ length: options.views }, (_, index) => React.createElement('section', {
             key: index, 'data-session-panel-section': 'clutch-dsh-worktree', 'data-view-section': index,
           },
-          React.createElement(WorktreeSectionSource, { sessionId: props.sessionId, resources, t: props.t }),
+          React.createElement(WorktreeSectionSource, { sessionId: props.sessionId, resources, t: props.t, panelPreference: props.panelPreference }),
           React.createElement('div', { 'data-chat-view': index }, React.createElement(WorktreeSessionSection, props))))));
       }
       dialogRoot.render(React.createElement(WorktreeSectionDialogs, {
@@ -321,6 +350,73 @@ async function mountSection(options = {}) {
     },
   };
 }
+
+test('visibility preference empties all section outlets, releases shared consumers and revalidates only on reenable', async () => {
+  const preference = createSessionPanelPreference(createSnapshotStore);
+  preference.setVisible(false);
+  const f = await mountSection({ views: 2, props: { panelPreference: preference } });
+  try {
+    const document = f.dom.window.document;
+    assert.equal(document.querySelector('[data-worktree-session-section]'), null);
+    assert.equal(document.querySelector('[data-attribution]'), null);
+    assert.equal(f.counts.workspace, 0);
+    assert.equal(f.counts.starts, 0);
+    await React.act(async () => preference.setVisible(true));
+    await f.settle();
+    assert.equal(document.querySelectorAll('[data-worktree-session-section]').length, 2);
+    assert.equal(document.querySelectorAll('[data-attribution]').length, 2);
+    assert.equal(f.counts.workspace, 1);
+    assert.equal(f.counts.starts, 1);
+    await React.act(async () => preference.setVisible(false));
+    await f.settle();
+    assert.equal(document.querySelector('[data-worktree-session-section]'), null);
+    assert.equal(document.querySelector('[data-popover-refresh]'), null);
+    assert.equal(document.querySelector('[data-attribution]'), null);
+    assert.equal(f.counts.stops, 1);
+    assert.equal(f.counts.subscriptions, 0);
+    const counts = { ...f.counts };
+    f.resources.reset();
+    f.resources.refresh('w');
+    await f.settle();
+    assert.deepEqual(f.counts, counts, 'disabled consumers cannot poll or react to changes/reconnect');
+    await React.act(async () => preference.setVisible(true));
+    await f.settle();
+    assert.equal(f.counts.workspace, counts.workspace + 1);
+    assert.equal(f.counts.starts, 2);
+  } finally { await f.close(); }
+});
+
+test('disabling the section during history read prevents late Git-file fanout', async () => {
+  const pending = deferred();
+  const preference = createSessionPanelPreference(createSnapshotStore);
+  const f = await mountSection({ history: () => pending.promise, props: { panelPreference: preference } });
+  try {
+    assert.equal(f.counts.history, 1);
+    await React.act(async () => preference.setVisible(false));
+    const files = f.counts.files;
+    await React.act(async () => pending.resolve(history));
+    await f.settle();
+    assert.equal(f.counts.files, files);
+    assert.equal(f.counts.stops, 1);
+    assert.equal(f.errors.length, 0);
+  } finally { await f.close(); }
+});
+
+test('reenabling while the official section is collapsed waits for native expansion before reading', async () => {
+  const preference = createSessionPanelPreference(createSnapshotStore);
+  preference.setVisible(false);
+  const f = await mountSection({ hidden: true, props: { panelPreference: preference } });
+  try {
+    await React.act(async () => preference.setVisible(true));
+    await f.settle();
+    assert.equal(f.counts.workspace, 0);
+    assert.equal(f.counts.starts, 0);
+    await React.act(async () => { f.dom.window.document.querySelector('#body').hidden = false; });
+    await f.settle();
+    assert.equal(f.counts.workspace, 1);
+    assert.equal(f.counts.starts, 1);
+  } finally { await f.close(); }
+});
 
 test('section omits redundant worktree-name row, renders comparison + 3 iconed metric rows with visible edit button, and opens uncommitted/branch native Diff', async () => {
   let pending;

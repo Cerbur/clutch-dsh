@@ -1047,8 +1047,16 @@ markers own theme, row geometry and truncation. Because official Environment row
 the checkout/Worktree name, managed Worktrees render four icon-led rows (`worktree → baseline`,
 Ahead / Behind, Committed changes, Uncommitted changes) with an always-visible borderless
 baseline-edit button in `[data-row-part="trailing"]`; Local/Main renders only the icon-led
-Uncommitted changes row. No extra card, portal, placement, focus, Escape handler or panel toggle
-remains.
+Uncommitted changes row. No extra card, portal, placement, focus or Escape handler remains.
+
+General settings expose **Show Worktree panel information**, defaulting to on. The entry creates
+one shared browser-local preference with DSH's persisted SnapshotStore, using
+`clutch-dsh-worktree.session-panel-visible`; only explicit false hides it. Both section and header
+action wrappers return null before mounting consumers when disabled. The official empty-body
+contract hides the entire native section, including its title, without changing DSH's panel,
+collapse, docking or ordering preferences. Unmount releases section reads, polling and Git watches;
+reenabling revalidates the owning Workspace once the official container is visible and expanded.
+Dashboard and the header shortcut retain their existing lifecycle.
 
 The section resolves Workspace membership with its session-scoped `sessionId` and `useWorkspaces`
 (keeping loading placeholders while the native Workspace snapshot is pending), then resolves its

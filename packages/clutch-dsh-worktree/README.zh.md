@@ -108,6 +108,9 @@ Fork 一个 Worktree 会话时，新会话仍属于同一 Worktree。
 可以刷新、编辑基线、同步基线，或从分栏打开 Dashboard、Git 与变更或原生 Diff。
 停靠、浮层、分栏折叠与排序由 DSH 管理。原有 Dashboard 快捷入口继续保留。
 
+如需隐藏此分栏，关闭**设置 → Worktree → 通用 → 显示 Worktree 面板信息**。
+该开关默认开启，并在当前浏览器中记忆。Dashboard 仍可使用。
+
 **打开原生本地改动**先检查是否有会话正在使用目标目录。如果只有其他会话匹配，Dashboard 会先切换过去；
 等会话加载后，再点一次打开 Diff 侧栏。没有匹配会话时不会更改 Forge 设置。当前会话匹配但 Forge 未启用时，
 DSH 会询问是否为当前 profile 启用；这也会启用 Forge 的原生 Worktree 和 GitHub 集成，且卸载本插件后仍然有效。

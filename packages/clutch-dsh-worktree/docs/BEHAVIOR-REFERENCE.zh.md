@@ -413,8 +413,14 @@ Local/Main 和 Worktree 行的新建 Session 按钮使用 DSH 原生的气泡加
 从 Session 标题栏打开 DSH 官方**会话面板**。**Worktree** 是工作区上下文自定义分栏，
 默认位于 Change requests 之后；拖动原生手柄排序，点击原生标题折叠。
 开关、停靠/浮层、布局、滚动、焦点、Escape、点击外部和动画均由 DSH 管理，
-是否在 Chat 视图显示遵循官方容器规则。不再提供独立 Worktree 开关、卡片外壳、固定尺寸或自动展开设置。
+是否在 Chat 视图显示遵循官方容器规则。不再提供独立卡片外壳、固定尺寸或自动展开设置。
 原有 Session 标题栏 Dashboard 快捷入口保留。
+
+**设置 → Worktree → 通用 → 显示 Worktree 面板信息**默认开启，并在当前浏览器中记忆。
+关闭后，所有 Chat 视图隐藏整个 Worktree 分栏，包括标题、刷新和署名，同时停止该分栏的读取、
+兜底轮询及 Git 监听租约；迟到结果不能发起后续读取。重新开启后，官方面板可见且分栏展开时，
+只重新校验所属 Workspace。DSH 的面板显示、停靠、折叠和排序偏好保持不变。
+Dashboard 及其会话标题栏快捷入口继续可用。
 
 由于 DSH 原生**环境**分栏已展示当前目录与 Worktree 身份，**Worktree** 分栏不再重复展示单独的
 Worktree 名称行。手动**刷新**按钮放在 **Worktree** 标题旁（展开且存在所属 Workspace 时可见，

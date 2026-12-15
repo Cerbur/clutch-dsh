@@ -498,8 +498,16 @@ Open DSH's **Session panel** from the Session header. **Worktree** is a custom w
 section after Change requests by default; drag its native handle to reorder it, or click its native
 title to collapse it. DSH owns the toggle, docking/overlay layout, scrolling, focus, Escape,
 outside presses and animation. It is available in Chat views according to the official container's
-rules. There is no separate Worktree toggle, card shell, fixed panel size or automatic-open setting.
+rules. There is no separate card shell, fixed panel size or automatic-open setting.
 The existing Dashboard shortcut stays in the Session header.
+
+**Settings → Worktree → General → Show Worktree panel information** defaults to on and is
+remembered in this browser. Turning it off hides the entire Worktree section, including its
+title, refresh action and attribution, in every Chat view. Its reads, fallback polling and Git
+watch leases stop; pending results cannot start follow-up reads. Turning it back on revalidates
+only the owning Workspace when the official panel is visible and the section is expanded.
+DSH's panel visibility, docking, collapse and ordering preferences stay unchanged. Dashboard
+and its Session-header shortcut remain available.
 
 Because DSH's native **Environment** section already shows the checkout directory and Worktree
 identity, the **Worktree** section omits a duplicate Worktree-name row. The manual **Refresh**

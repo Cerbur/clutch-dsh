@@ -23,6 +23,7 @@ import type { NativeChangesResult } from './git/native-changes-navigation.js';
 import type { NativeForgeScope } from './git/native-forge-base.js';
 import type { SessionPanelResources } from './session-panel-resources.js';
 import { observeSessionSection } from './session-section-lifecycle.js';
+import type { SessionPanelPreference } from './session-panel-preference.js';
 import styles from './worktree-session-section.css';
 
 export interface WorktreeSectionDialog {
@@ -32,6 +33,7 @@ export interface WorktreeSectionDialog {
 }
 
 export interface WorktreeSessionSectionServices {
+  readonly panelPreference?: SessionPanelPreference;
   readonly dashboardStore: SnapshotStore<DashboardSelection | undefined>;
   readonly dialogStore?: Pick<SnapshotStore<WorktreeSectionDialog | undefined>, 'getSnapshot' | 'subscribe'>;
   readonly manager: SessionPanelResources['manager'];
@@ -72,6 +74,12 @@ const noopSubscribe = () => () => {};
 
 /** Identity belongs to this slot's Session, including secondary Chat views. */
 export function WorktreeSessionSection(props: WorktreeSessionSectionProps) {
+  const visible = useSyncExternalStore(props.panelPreference?.subscribe ?? noopSubscribe,
+    props.panelPreference?.getSnapshot ?? (() => true));
+  return visible ? <VisibleSessionSection {...props} /> : null;
+}
+
+function VisibleSessionSection(props: WorktreeSessionSectionProps) {
   const workspaces = props.useWorkspaces(snapshot => snapshot);
   const isPending = workspaces.phase !== undefined && workspaces.phase !== 'ready';
   const selected = workspaces.items.find(item => item.sessionIds.includes(props.sessionId));
@@ -97,10 +105,17 @@ export type WorktreeSectionSourceProps =
   Partial<Pick<PropsRuntime<'conversation.session.panel.section.actions'>, 'sessionId'>> &
   PropsLocale<typeof WORKTREE_NS> & {
     readonly resources?: SessionPanelResources;
+    readonly panelPreference?: SessionPanelPreference;
   };
 
 /** Section header actions: Refresh beside the Worktree title, attribution badge on the trailing edge. */
-export function WorktreeSectionSource({ sessionId, resources, t }: WorktreeSectionSourceProps) {
+export function WorktreeSectionSource(props: WorktreeSectionSourceProps) {
+  const visible = useSyncExternalStore(props.panelPreference?.subscribe ?? noopSubscribe,
+    props.panelPreference?.getSnapshot ?? (() => true));
+  return visible ? <VisibleSectionSource {...props} /> : null;
+}
+
+function VisibleSectionSource({ sessionId, resources, t }: WorktreeSectionSourceProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [sectionEl, setSectionEl] = useState<Element | null | undefined>(undefined);
   useLayoutEffect(() => {
