@@ -5,7 +5,7 @@ import { createRepositoryFingerprint } from '../../git/repository-fingerprint.js
 import type { GitWorktreeInfo, LockedSidecarStore } from '../../types.js';
 import type { RecoverWorktreesInput } from '../types.js';
 import { pathExists } from '../support/paths.js';
-import { recoveryError } from '../support/journal.js';
+import { recoveryError, failureDetails } from '../support/journal.js';
 import { withShardLock } from '../support/locking.js';
 import { resolveRepository, findExactWorktree } from '../support/inspection.js';
 import { cleanLegacyObservations, assertRepositoryCompatible } from '../support/admission.js';
@@ -27,9 +27,10 @@ export async function recoverWorktreeTransaction(
       // Offer explicit cancellation using facts from the same lock epoch.
       if (input.quarantineOperationId === undefined && error instanceof WorktreeProviderError) {
         const pending = (await locked.read()).pendingOperation;
-        if (pending?.type === 'clean-worktree' && pending.phase === 'recovery-needed') {
+        if ((pending?.type === 'clean-worktree' || pending?.type === 'create-worktree') && pending.phase === 'recovery-needed') {
           throw providerError(error.code, error.message, {
             ...error.details, workspaceId: input.workspaceId, quarantineOperationId: pending.id,
+            quarantineOperationType: pending.type, targetPath: pending.targetPath, branch: pending.branch,
           });
         }
       }
@@ -44,10 +45,18 @@ async function recoverLocked(
   locked: LockedSidecarStore,
 ): Promise<void> {
   if (input.quarantineOperationId !== undefined) {
-    if (!locked.quarantinePendingCleanup) {
-      throw recoveryError('Sidecar does not support durable cleanup quarantine', { workspaceId: input.workspaceId });
+    const pending = (await locked.read()).pendingOperation;
+    if (pending?.type === 'create-worktree' || (!pending && input.quarantineConfirmed === true)) {
+      if (!locked.quarantinePendingCreate) {
+        throw recoveryError('Sidecar does not support durable create quarantine', { workspaceId: input.workspaceId });
+      }
+      await locked.quarantinePendingCreate(input.quarantineOperationId, input.quarantineConfirmed === true);
+    } else {
+      if (!locked.quarantinePendingCleanup) {
+        throw recoveryError('Sidecar does not support durable cleanup quarantine', { workspaceId: input.workspaceId });
+      }
+      await locked.quarantinePendingCleanup(input.quarantineOperationId);
     }
-    await locked.quarantinePendingCleanup(input.quarantineOperationId);
     return;
   }
   await cleanLegacyObservations(locked);
@@ -69,7 +78,7 @@ async function recoverLocked(
         throw recoveryError(`Unable to inspect Git during Worktree recovery`, {
           workspaceId: input.workspaceId,
           ...(pending ? { operationId: pending.id } : {}),
-          cause: String(inspectionError),
+          ...failureDetails(inspectionError, 'recover-inspection'),
         });
       }
 
@@ -103,7 +112,7 @@ async function recoverLocked(
               workspaceId: input.workspaceId,
               operationId: pending.id,
               targetPath: pending.targetPath,
-              cause: String(error),
+              ...failureDetails(error, 'recover-create-path'),
             },
           );
         }
@@ -142,7 +151,7 @@ async function recoverLocked(
             workspaceId: input.workspaceId,
             operationId: pending.id,
             targetPath: pending.targetPath,
-            cause: String(inspectionError),
+            ...failureDetails(inspectionError, 'recover-inspection'),
           });
         }
         const ambiguousNewBranch =
@@ -158,7 +167,7 @@ async function recoverLocked(
               workspaceId: input.workspaceId,
               operationId: pending.id,
               targetPath: pending.targetPath,
-              cause: String(inspectionError),
+              ...failureDetails(inspectionError, 'recover-inspection'),
             },
           );
         }
@@ -171,6 +180,11 @@ async function recoverLocked(
           workspaceId: input.workspaceId,
           operationId: pending.id,
           targetPath: pending.targetPath,
+          branch: pending.branch,
+          stage: 'recover-create',
+          phase: pending.phase,
+          targetExists: pendingTargetExists,
+          branchAmbiguous: ambiguousNewBranch,
         });
       }
 
@@ -186,7 +200,7 @@ async function recoverLocked(
             workspaceId: input.workspaceId,
             operationId: pending.id,
             targetPath: pending.targetPath,
-            cause: String(inspectionError),
+            ...failureDetails(inspectionError, 'recover-inspection'),
           },
         );
       }

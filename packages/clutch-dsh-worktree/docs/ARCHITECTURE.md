@@ -404,13 +404,13 @@ Git 页只刷新历史，Fetch 返回列表直接更新其分支状态。Client 
 `details.quarantineOperationId`。Client 在报错与修复中提供「保留文件并取消未决清理」，
 显式调用 `recoverWorktrees({ workspaceId, quarantineOperationId })`。能力来自同一 Shard
 锁周期内的 journal；提交时重新校验精确 operation ID、类型、阶段及尚未完成清理的 archived 记录。
-旧请求不能取消后来的操作；create/remove journal 不适用此出口。
+旧请求不能取消后来的操作；remove journal 不适用此出口。create journal 通过下述独立确认门禁复用隔离机制。
 
 隔离仅持 Workspace Shard 跨进程锁，不获取 Repository 锁、不执行 Git 或探测目标路径，
-因为它只撤销清理意图，不确认 checkout 身份或完成清理。没有新增锁或改变原有锁顺序。
+因为它只撤销 intent，不确认 checkout 身份或完成清理。没有新增锁或改变原有锁顺序。
 `SidecarPersistence` 先把完整原始 shard 写入
 `$dshHome/clutch-dsh-worktree/cleanup-quarantine/<sha256([workspaceId, operationId])>.json`，
-临时文件模式 0600，可写句柄 fsync 成功后 rename 发布；目录 fsync 维持 best effort。
+临时文件模式 0600，可写句柄 fsync 成功后 rename 发布；目录 fsync 仅对既有不支持的系统错误采用兼容回退，EIO 等失败仍拒绝。
 随后经既有原子写入协议仅移除指定 pending 与同时匹配 operationId/worktreeId 的 recoveryIssue，
 revision 加一；所有其他记录、binding、仓库指纹、指令和 DSH 数据保持不变。
 不新增 Sidecar schema 字段，不写 `diskCleanup=completed`，不删除或重定向未知目录。
@@ -419,6 +419,30 @@ revision 加一；所有其他记录、binding、仓库指纹、指令和 DSH �
 成功取消后的重复请求（包括重启及跨进程）为无写入幂等结果。损坏备份、符号链接存储边界
 或不匹配的旧操作均 fail closed。普通恢复仍保留「路径缺失不等于清理已完成」的证据门禁。
 Workspace 本身的仓库身份冲突和无关 recoveryIssue 不被此操作清除。
+
+未决 create 的目录/分支残留同样会阻塞 Workspace；默认恢复仍只在精确有效 checkout 时 publish，
+或无分支歧义且路径不存在时清 pending，不自动放宽。普通恢复失败从同一锁周期的 journal 附加
+`quarantineOperationType: create-worktree`、operationId、目标路径与分支。Client 提供
+「保留文件与分支并取消创建」，先显示确认；提交使用同一 Remote/Contract 的
+`recoverWorktrees({ workspaceId, quarantineOperationId, quarantineConfirmed: true })`。
+Agent 工具 schema 没有变化，也不新增工具授权。
+
+Provider 的既有隔离实现增加 create 分支，仍只持 Shard 锁：Manage 先通过 DSH 确认当前 Workspace，
+持久化层再核对精确 ID、Workspace、create 类型、recovery-needed 阶段、shard/journal 仓库指纹一致，
+并拒绝已有对应 Worktree/binding 或相同管理路径。不探测目标路径、不运行 Git；这只撤销插件意图，
+不认证磁盘身份，故无需 Repository 锁。即使当前物理仓库已改变，也保留原 shard 指纹及所有无关 issues，
+后续写入继续走原仓库身份校验。
+
+完整原始 shard 按相同协议备份至 `$dshHome/clutch-dsh-worktree/create-quarantine/<sha256([workspaceId, operationId])>.json`。
+create 备份要求文件 fsync 成功；目录打开或同步遇到 `EINVAL`、`ENOTSUP`、`EISDIR`、`EPERM` 时沿用普通 shard 的兼容回退，EIO 等其他失败仍阻断取消。
+验证已有备份后重新同步文件和目录，在支持目录同步的平台关闭「rename 已成功、目录 sync 失败」的重试窗口；备份失败绝不清 intent。
+经原子 shard mutation 只清精确 pending 及 operationId/worktreeId 同时匹配的 issues；不创建 active/cleaned 记录，
+不变更磁盘、分支、binding 或原生 Session。重启幂等重试仍验证备份身份；已有发布记录时不能谎称取消成功。
+Client 确认成功才解决原 report，定向刷新 Workspace 并保持 ready；失败复用事件通知，卸载后的失败以 retired 记载。
+
+创建失败协调的结构化诊断保留原始有界 cause/causeCode、执行 phase、协调 stage、Git 适配器已有进程事实与
+目录/分支歧义；次级检查失败用 inspectionCause 单独表达；普通恢复检查同样保留底层 causeCode 与 Git 事实。关系 journal 不增加诊断或运行时投影字段。
+原始事故的 Git 失败触发原因仍待证据确认；详见 [未决创建恢复方案](PENDING-CREATE-RECOVERY.md)。
 
 2026-11 诊断修正了历史生命周期计划中「只能反复重试安全恢复」的不足：目录残留而 Git
 登记消失时，永久阻断来自单一 pending journal 的 Workspace 准入门禁，不能通过放宽物理身份
@@ -541,8 +565,8 @@ Host 目录核验读取独立限时 15 秒；Client AbortSignal 仅作用于 Con
 资源使用 `forge-changes/<编码 Session ID>/local`，显式指定原生 kind 和 sidebar destination；
 它没有 Base 参数；可选兼容桥接通过公开 Slot 注册表取得 Forge 的实际 store handle，
 在无 UI 的 Session header slot 中复用，由 renderer 提供同一 Session 实例，不调用 create()。
-仅在本次授权打开之后同步 Dashboard Git 页当前选择（含 Main）或 popover 已保存的完整 branch ref，等待原生 byTab 初始化最多 1.5 秒，
-核验 Session/cwd、准确 contentId/tab ID 与注册项代际后调用原生 scoped/based actions。
+仅在本次授权打开之后同步 Dashboard Git 页当前选择（含 Main）或 Session 分栏的 `branch`（已保存完整 branch ref）/ `uncommitted`（与最新提交 `HEAD` 比较）范围，等待原生 byTab 初始化最多 1.5 秒，
+核验 Session/cwd、准确 contentId/tab ID 与注册项代际后调用原生 headed/scoped/based actions。
 这只改变 Forge 的临时视图选择，不写 Session 元数据或 Sidecar；不是第二个 Diff 数据源。
 关闭/切换/卸载撤销待处理请求；Forge 注册项退出或替换时释放共享引用。
 未知 API、action 或状态形状及超时均保留原生行为；无分支或 commit-only
@@ -903,7 +927,7 @@ Surface 生命周期和 pending；busy token 属于具体操作，旧 finally �
 
 
 Dashboard 同步基线通过 `syncWorktreeBaseline` Remote 请求创建原生 Agent 任务，会话执行 Git，
-Session 浮窗的领先/落后行与 Dashboard 共用 `useWorktreeBaselineSync` 弹窗与请求生命周期；
+Session 分栏的领先/落后行与 Dashboard 共用 `useWorktreeBaselineSync` 弹窗与请求生命周期；
 点击仅打开选择器，确认后调用同一 Remote，沿用请求幂等身份、部分失败诊断和过期导航门禁。
 插件不执行 merge/rebase 或修改业务文件。Host 复用 `src/tool/dispatch-session.ts` 的原生创建、绑定、
 初始模型、标题与 prompt admission；Agent span 工具使用同一函数并保留其 reporting prepare 步骤。
@@ -1144,7 +1168,7 @@ seat/surface 允许列表延伸，列表自身负责裁剪；原生 `scroll-stat
 在外层仍可下滚时禁用内层用户滚动，不插入新的 size/scroll-state container。
 无 hook 路径保留旧布局与自绘悬浮滚动条，不降低公开最低版本。
 
-### Session popover Git 监听
+### Session 官方分栏与 Git 监听（2026-12-14）
 
 Host 的 GitChangeWatches 持有临时监听租约，路径只由 Manage 校验的 Workspace/Worktree
 身份解析，不接受客户端路径。监听工作树、index/HEAD、linked-worktree commondir 的 refs
@@ -1159,28 +1183,26 @@ Host 的 GitChangeWatches 持有临时监听租约，路径只由 Manage 校验�
 已取消或退役的初始化不得继续读取下一段元数据。
 Git 只读命令保持 GIT_OPTIONAL_LOCKS=0，避免状态读取反复改写 index。
 每次通知等待最多 5 秒，空返回不刷新。
-客户端关闭浮窗、进入 Dashboard 或切换 Session 时取消等待并显式释放租约；断连未能释放的
-租约 15 秒后过期，Host disposal 释放全部资源。60 秒数据轮询覆盖监听不支持、缺失目录、
-事件丢失和 refs 目录替换；远端变化仍须 fetch 后才成为本地事实。
-刷新只作用于目标 Workspace，读取期间变化合并为一次后续刷新，保留 ready 内容。
-工具通知沿用中央处理已执行的失效，空闲或排队消费都不得再次失效同一事件。
-浮窗卸载取消自身 current-generation 追读，并在 Git history 的异步续接前检查生命周期；
-共享在途请求仍归 reader 所有，不能因单个浮窗关闭而中止其他消费者。
-退出动画可暂留 inert、aria-hidden 的视觉内容；关闭即停用内容的监听和读取生命周期，
-不能等动画结束才释放。进入 Dashboard 直接移除浮窗。浏览器的自动打开偏好默认开启，
-Session 标记存储与默认状态相反的覆盖，最多保留最近十个；默认开启时手动关闭添加标记，
-默认关闭时手动打开添加标记，回到默认状态移除标记。切换默认值会清空标记，不影响 DSH 或 Sidecar。
-Client 通过同一 external-store 快照同步默认值与标记，避免用新默认解释旧标记而瞬时重启读取与监听。
-同页写入与其他窗口的自动打开、标记、clear 事件统一通知订阅；卸载释放事件监听。
-存储读取或写入失败后，该页剩余生命周期统一使用完整的内存快照，重新加载后再读持久值，
-不将部分成功的存储结果混入内存状态。
-`clutch-dsh-worktree.popover-preference` 是 `{ autoOpen, markers }` 的单记录发布点；每次变更
-只执行一次 `setItem`，不更新或删除旧 key。该记录不存在时兼容读取旧自动打开 key、旧数组与
-带默认值的标记；读取旧 key 后再次检查新记录，若已发布则整体采用新记录，不混合两套状态。
-新记录存在后独占权威性，旧 key 不再影响偏好；并发发布遵循最后一个完整写入生效。
-Session 切换通过 `setPopoverSessionOpened(sessionId, opened)` 提交目标可见性，由模块一次读取
-默认值、派生覆盖并发布完整记录，禁止组件先按旧默认计算标记，再由另一次读取套用新默认。
-标记 JSON 损坏按空列表处理，保留有效的自动打开偏好与后续存储同步，不触发 I/O 内存降级。
+客户端由官方会话面板的 `conversation.session.panel.section` 挂载 Worktree 工作区上下文，
+稳定 id 为 `clutch-dsh-worktree`，通过 `resolveSlotLabel` 解析本地化 thunk 标题；标题动作栏（`conversation.session.panel.section.actions`，带 `locale` 与共享 `sectionResources`）在标题旁展示按分栏实例同步状态的刷新按钮，尾部展示 `PluginAttribution`（`from @cerbur/clutch-dsh-worktree`）。官方 owner props 与
+公开行标记提供 presentation、dismissOverlay 和主题布局，不使用 sessionPanelActivities。
+受管 Worktree 不再重复单独的工作树名称行，按顺序展示带图标的 `worktree → baseline`（右侧常显无边框基线编辑按钮）、领先/落后、已提交变更与未提交变更；点击已提交变更与未提交变更分别在 Forge 就绪时切到原生 `branch` / `uncommitted`（对比 `HEAD`）范围，否则回退 Dashboard。
+基线编辑与同步基线弹窗由 `WorktreeOverlay`（`shell.overlay`）托管并在打开时调用 `dismissOverlay()`，
+确保窄屏浮层模式下点击弹窗内部不触发官方外部点击关闭而销毁弹窗，宽屏停靠时面板保持可见。
+分栏按自己的 Session / Workspace 身份读取共享 ViewReader，不使用全局 current Session context；次级 Chat 视图点击变更行回退到 Dashboard Git 与变更。
+折叠仍挂载、正文 `hidden`，退出动画也保留正文；Client 观察官方状态标记，在隐藏时停止读取、
+通知等待和轮询，卸载释放。Dashboard selection store 在其遮盖原生主区域时也暂停读取，不改官方状态。恢复时只重验所属 Workspace；`connection/reset` 立即重启退避中的监听并重验活跃 Workspace。多个 Chat 视图按引用共享 Workspace
+订阅/轮询、checkout 监听和等价在途 Git 读取；单个消费者关闭不能取消其他消费者。
+读取期间的事件合并一次追读，工具通知不重复失效，轮询跳过忙碌消费者，ready 内容保持可见。
+迟到响应不得启动后续 Git 文件读取；本地追读取消不记虚假错误，真实退役失败仍按原上下文事件上报。没有第二 transport 或持久 projection。
+官方容器独占面板显示、定位、焦点、动画、Escape、折叠与排序。Worktree 通用设置的
+「显示 Worktree 面板信息」默认开启，使用 entry 共享的 browser-local SnapshotStore，
+键为 `clutch-dsh-worktree.session-panel-visible`；只有显式 false 隐藏。关闭时正文与标题动作
+wrapper 返回 null，不挂载消费者；官方空正文接缝隐藏整个分栏，卸载释放读取、轮询和监听。
+恢复只在官方容器可见且展开时重验所属 Workspace，不改官方偏好或 Dashboard。
+旧浮窗定位、遮挡检测、独立浮窗开关和
+自动展开设置删除。遗留 `clutch-dsh-worktree.popover-*` 偏好保持原样但忽略，不迁移、不写入官方偏好。
+本项取代历史浮窗交互计划；Sidebar、Dashboard 和仍有调用者的 overlay 能力继续保留。
 
 ## 新 Session 的官方 Forge Worktree 记录（2026-11-09）
 

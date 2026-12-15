@@ -22,7 +22,7 @@ export async function syncFile(pathname: string): Promise<void> {
   }
 }
 
-/** Directory sync is best effort because Windows and several filesystems do not support it. */
+/** Directory sync uses the same unsupported-platform fallback for shards and intent backups. */
 export async function syncDirectory(pathname: string): Promise<void> {
   try {
     const handle = await open(pathname, 'r');

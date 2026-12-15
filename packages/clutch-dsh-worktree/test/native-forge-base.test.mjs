@@ -248,3 +248,23 @@ test('missing API, unknown state and ambiguous Base degrade without writes', asy
   assert.deepEqual(f.events, []);
   f.bridge.dispose();
 });
+
+test('uncommitted scope selects HEAD diff without requiring a baseBranch and resets foreign head to own checkout', async () => {
+  const f = fixture();
+  f.state = { byTab: { tab: { scope: 'branch', head: { ref: 'refs/heads/other', name: 'other', worktree: null },
+    base: { ref: 'refs/heads/main', name: 'main' }, commits: ['c1'], navigated: 1 } } };
+  f.actions.headed = (id, head) => { f.events.push(['headed', id, head]); f.state.byTab[id].head = head; };
+  f.publishFace();
+  const manager = { listBranches: async () => assert.fail('uncommitted scope must not list branches') };
+  try {
+    const result = await syncNativeForgeBase(f.bridge, manager, {
+      workspaceId: 'w', worktreeId: 'main', sessionId: 's', address: f.tab.contentId,
+      scope: 'uncommitted', signal: f.controller.signal, isCurrent: () => f.live,
+    });
+    assert.equal(result, 'synced');
+    assert.deepEqual(f.events, [['headed', 'tab', null], ['scoped', 'tab', 'uncommitted']]);
+    assert.equal(f.state.byTab.tab.scope, 'uncommitted');
+    assert.equal(f.state.byTab.tab.head, null);
+    assert.equal(f.state.byTab.tab.commits, null);
+  } finally { f.bridge.dispose(); }
+});

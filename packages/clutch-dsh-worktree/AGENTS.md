@@ -161,6 +161,7 @@ ESLint 是提交前独立必过的门禁，覆盖源码和测试文件；测试�
 ### 文档地图
 
 - **使用指南**：[`README.md`](README.md)（英文用户手册）、[`README.zh.md`](README.zh.md)（中文用户手册）
+- **未决创建恢复方案**：[`docs/PENDING-CREATE-RECOVERY.md`](docs/PENDING-CREATE-RECOVERY.md)（显式取消创建意图、备份与安全验证）
 - **架构设计**：[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)（核心领域模型、生命周期、事务控制、持久化设计）
 - **开发指引**：[`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md)（环境准备、本地安装、联调、调试与贡献者门禁）
 - **详细行为与接缝参考**：[`docs/BEHAVIOR-REFERENCE.md`](docs/BEHAVIOR-REFERENCE.md)、[`docs/BEHAVIOR-REFERENCE.zh.md`](docs/BEHAVIOR-REFERENCE.zh.md)（导航、Dashboard、Git、恢复与工具行为；修改对应功能前阅读）

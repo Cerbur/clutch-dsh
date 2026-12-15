@@ -4,6 +4,7 @@ import {
   WorktreeForgetDialog,
   WorktreeRemovalDialog,
 } from './dialogs.js';
+import { PendingCreateQuarantineDialog } from './PendingCreateQuarantineDialog.js';
 import { createLifecycleCommands } from '../actions/lifecycle-commands.js';
 import type { WorktreeSurfaceProps } from '../types.js';
 import type { useLifecycleActions } from '../actions/useLifecycleActions.js';
@@ -23,6 +24,8 @@ export type LifecycleDialogInput = {
     | 'worktreeBranchAdoption'
     | 'branchAdoptionGuard'
     | 'setWorktreeBranchAdoption'
+    | 'pendingCreateQuarantine'
+    | 'setPendingCreateQuarantine'
     | 'worktreeRemoval'
     | 'setWorktreeRemoval'
     | 'setWorktreeCleanDisk'
@@ -35,7 +38,7 @@ export type LifecycleDialogInput = {
   >;
   lifecycle: Pick<
     ReturnType<typeof useLifecycleActions>,
-    'refreshBranchAdoption' | 'cleanDiskTarget' | 'forgetTarget'
+    'refreshBranchAdoption' | 'cleanDiskTarget' | 'forgetTarget' | 'confirmCreateQuarantine'
   >;
   expansion: Pick<
     ReturnType<typeof useSessionExpansion>,
@@ -87,6 +90,16 @@ export function LifecycleDialogs({
 
   return (
     <>
+      <PendingCreateQuarantineDialog
+        t={t}
+        error={lifecycleState.pendingCreateQuarantine}
+        pending={actionPending}
+        onClose={() => {
+          lifecycleState.cleanupGuard.current.invalidate();
+          lifecycleState.setPendingCreateQuarantine(undefined);
+        }}
+        onSubmit={() => { void lifecycle.confirmCreateQuarantine(); }}
+      />
       <WorktreeAdoptBranchDialog
         t={t}
         worktree={worktreeBranchAdoption}

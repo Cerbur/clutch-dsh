@@ -1,0 +1,125 @@
+.sectionRoot { min-width: 0; }
+.sectionHeaderActions {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.sectionHeaderRefresh {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-left: -2px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+  visibility: visible;
+}
+[data-dragging] .sectionHeaderRefresh { visibility: hidden; }
+.sectionHeaderRefresh svg { width: 13px; height: 13px; }
+.sectionHeaderRefresh:hover:not(:disabled) {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.sectionHeaderRefresh:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+.sectionHeaderRefresh:disabled { cursor: default; opacity: 0.45; }
+.sectionHeaderRefresh[aria-busy='true']:disabled { opacity: 1; }
+.sectionAttribution {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  margin-left: auto;
+  min-width: 0;
+  max-width: 100%;
+}
+.sectionAttribution > div {
+  min-width: 0;
+  max-width: 100%;
+}
+.sectionAttribution button {
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  font-family: var(--dsw-font-family, inherit);
+  font-size: 10px;
+  font-weight: 400;
+  line-height: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.sectionAttribution button:hover {
+  color: var(--dsw-alias-label-secondary);
+}
+.popoverValue { display: inline-flex; flex: none; align-items: center; margin-left: auto; font-variant-numeric: tabular-nums; pointer-events: none; }
+.popoverComparison { min-width: 0; }
+.popoverComparisonNames {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+}
+.popoverBranchName { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.popoverBaselineName { flex: 0 0 auto; max-width: 50%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.popoverComparisonArrow { flex: none; color: var(--dsw-alias-label-tertiary); }
+.sectionRowActions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin-right: -4px;
+}
+.sectionActionButton {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+.sectionActionButton svg { width: 14px; height: 14px; }
+.sectionActionButton:hover:not(:disabled),
+.sectionActionButton[aria-expanded='true'] {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.sectionActionButton:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+.sectionActionButton:disabled { cursor: default; opacity: 0.45; }
+.popoverValuePlaceholder, .popoverTitlePlaceholder { display: inline-block; height: 10px; border-radius: 4px; background: var(--dsw-alias-interactive-bg-hover); }
+.popoverValuePlaceholder { width: 64px; }
+.popoverTitlePlaceholder { width: 144px; max-width: 100%; }
+.popoverIconButton[aria-busy='true'] svg { animation: sectionReloadSpin 1s linear infinite; }
+@keyframes sectionReloadSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .popoverIconButton[aria-busy='true'] svg { animation: none; } }
+.sectionRoot [data-session-panel-row] > button[data-row-part='body']:disabled { cursor: default; }
+.sectionRoot [data-session-panel-row]:has(> button[data-row-part='body']:disabled):not(:has(> [data-row-part='trailing'] button:not(:disabled))):hover,
+.sectionRoot [data-session-panel-row]:has(> button[data-row-part='body']:disabled):has(> button[data-row-part='body']:active) {
+  background: transparent;
+}
+.sectionNotice { padding: 4px 6px; color: var(--dsw-alias-label-secondary); font: var(--dsw-font-xs-13); }

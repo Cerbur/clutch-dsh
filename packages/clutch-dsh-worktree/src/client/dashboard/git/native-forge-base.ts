@@ -30,6 +30,7 @@ function Bridge({ sessionId, useStore, actions, publish }: BridgeProps) {
 }
 
 export type ForgeBaseResult = 'synced' | 'unsupported' | 'no-base' | 'stale' | 'timeout';
+export type NativeForgeScope = 'branch' | 'uncommitted';
 
 export async function syncNativeForgeBase(
   bridge: Pick<ReturnType<typeof createNativeForgeBaseBridge>, 'sync'>,
@@ -39,6 +40,9 @@ export async function syncNativeForgeBase(
 ): Promise<ForgeBaseResult> {
   const current = () => !input.signal.aborted && input.isCurrent();
   if (!current()) return 'stale';
+  if (input.scope === 'uncommitted') {
+    return bridge.sync({ ...input, scope: 'uncommitted', baseBranch: undefined });
+  }
   let baseBranch = input.baseBranch;
   // Creation and older saved baselines can use short names. Only Host may
   // disambiguate those names; never prefix refs/heads or borrow a stale UI read.
@@ -125,14 +129,15 @@ export function createNativeForgeBaseBridge(options: {
   return {
     dispose() { disposed = true; request++; unsubscribe?.(); retire(); },
     async sync(input: {
-      sessionId: string; address: string; baseBranch?: string;
+      sessionId: string; address: string; baseBranch?: string; scope?: NativeForgeScope;
       signal: AbortSignal; isCurrent: () => boolean;
     }): Promise<ForgeBaseResult> {
       const ticket = ++request;
+      const scope: NativeForgeScope = input.scope ?? 'branch';
       const ref = input.baseBranch;
-      // Only exact canonical branch refs. Legacy short names/commit-only bases
-      // are ambiguous and must retain native behavior.
-      if (!ref || !/^refs\/(heads|remotes)\/.+/u.test(ref)) return 'no-base';
+      // Only exact canonical branch refs for branch scope. Legacy short names/commit-only
+      // bases are ambiguous and must retain native behavior.
+      if (scope === 'branch' && (!ref || !/^refs\/(heads|remotes)\/.+/u.test(ref))) return 'no-base';
       const epoch = generation;
       const original = entry;
       let tab: ReturnType<typeof options.activeTab>;
@@ -160,13 +165,23 @@ export function createNativeForgeBaseBridge(options: {
             if (!['branch', 'uncommitted', 'staged', 'unstaged'].includes(String(bucket.scope)) ||
                 (base !== null && (typeof base?.ref !== 'string' || typeof base?.name !== 'string')) ||
                 typeof bucket.navigated !== 'number' ||
-                typeof actions?.based !== 'function' || typeof actions?.scoped !== 'function') return 'unsupported';
+                typeof actions?.scoped !== 'function' ||
+                (scope === 'branch' && typeof actions?.based !== 'function')) return 'unsupported';
             if (!current()) return 'stale';
             if (Date.now() >= deadline) return 'timeout';
-            // Use native actions: both clear obsolete selected commits. No await
-            // separates the final identity check and the synchronous mutations.
-            actions.scoped(tab.id, 'branch');
-            actions.based(tab.id, { ref, name: ref.replace(/^refs\/(heads|remotes)\//u, '') });
+            // Use native actions: clearing another head returns to this Session's checkout,
+            // and scoped/based clear obsolete selected commits synchronously.
+            if (bucket.head !== null && bucket.head !== undefined && typeof actions.headed === 'function') {
+              actions.headed(tab.id, null);
+            }
+            if (scope === 'uncommitted') {
+              actions.scoped(tab.id, 'uncommitted');
+            } else {
+              actions.scoped(tab.id, 'branch');
+              (actions.based as (tabId: string, next: { ref: string; name: string }) => void)(
+                tab.id, { ref: ref!, name: ref!.replace(/^refs\/(heads|remotes)\//u, '') },
+              );
+            }
             return 'synced';
           }
           await waitNativeDiffPoll(input.signal, Math.min(options.pollMs ?? 25, Math.max(0, deadline - Date.now())));

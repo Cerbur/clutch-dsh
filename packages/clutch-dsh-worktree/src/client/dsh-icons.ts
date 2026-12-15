@@ -7,14 +7,17 @@ export const IconLoadingOutline16 = createDshIconAlias(exports, 'IconLoadingOutl
 
 export const IconArchiveOutline20 = createDshIconAlias(exports, 'IconArchiveOutline20', 'IconArchiveOutlineRegular');
 export const IconBranchOutline16 = createDshIconAlias(exports, 'IconBranchOutline16', 'IconBranchOutlineRegular');
+export const IconChevronsUpDownOutline16 = createDshIconAlias(exports, 'IconChevronsUpDownOutline16', 'IconChevronsUpDownOutlineRegular');
 export const IconChevronDownOutline14 = createDshIconAlias(exports, 'IconChevronDownOutline14', 'IconChevronDownOutlineRegular');
 export const IconChevronRightOutline14 = createDshIconAlias(exports, 'IconChevronRightOutline14', 'IconChevronRightOutlineRegular');
 export const IconCheckOutline16 = createDshIconAlias(exports, 'IconCheckOutline16', 'IconCheckOutlineRegular');
 export const IconCloseFill14 = createDshIconAlias(exports, 'IconCloseFill14', 'IconCloseFillRegular');
 export const IconCloseOutline16 = createDshIconAlias(exports, 'IconCloseOutline16', 'IconCloseOutlineRegular');
+export const IconCompareSplitOutline16 = createDshIconAlias(exports, 'IconCompareSplitOutline16', 'IconCompareSplitOutlineRegular');
 export const IconCopyOutline16 = createDshIconAlias(exports, 'IconCopyOutline16', 'IconCopyOutlineRegular');
 export const IconEditOutline16 = createDshIconAlias(exports, 'IconEditOutline16', 'IconEditOutlineRegular');
 export const IconEllipsisOutline16 = createDshIconAlias(exports, 'IconEllipsisOutline16', 'IconEllipsisOutlineRegular');
+export const IconFilesDiffOutline16 = createDshIconAlias(exports, 'IconFilesDiffOutline16', 'IconFilesDiffOutlineRegular');
 export const IconFolderClose16 = createDshIconAlias(exports, 'IconFolderClose16', 'IconFolderCloseRegular');
 export const IconFolderOpen16 = createDshIconAlias(exports, 'IconFolderOpenRegular', 'IconFolderOpen16');
 export const IconNewChatOutline16 = createDshIconAlias(exports, 'IconNewChatOutlineRegular', 'IconNewChatOutline16');

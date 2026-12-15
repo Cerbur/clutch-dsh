@@ -1,9 +1,12 @@
 export const WORKTREE_NS = 'worktree' as const;
 
 export const zh = {
+  'settings.sessionPanel': '显示 Worktree 面板信息',
+  'settings.sessionPanelHint': '在会话面板中显示 Worktree 分栏。关闭后暂停该分栏的读取与监听，Dashboard 仍可使用。',
   'attribution.label': 'from {plugin}',
   'attribution.before': '组件来自插件 ',
   'attribution.after': '，欢迎提 issue or star，你的鼓励和批评对我们都很重要。',
+  'section.title': 'Worktree',
   'popover.title': 'Worktree 面板',
   'popover.loading': '正在刷新…',
   'popover.failed': '无法读取当前会话的 Worktree，请重试。',
@@ -52,8 +55,6 @@ export const zh = {
   'tools.runtimeReadFailed': '无法读取 Agent 工具的运行状态。重试以检查当前状态。',
   'tools.loading': '正在加载工具设置…',
   "settings.general": "通用",
-  "settings.panelAutoOpen": "自动展开 Worktree 面板",
-  "settings.panelAutoOpenHint": "开启后，每个 Session 默认展开标题栏的 Worktree 面板；关闭后默认收起，仍可点击标题栏的分支按钮手动展开。",
   "tools.command": "Worktree 工具",
   "tools.commandHint": "开启后可输入 /cluworktree，为当前会话启用下方选中的能力。关闭后不提供该指令。",
   "tools.auto": "自动注入 Worktree 工具",
@@ -353,6 +354,8 @@ export const zh = {
   'worktree.adoptBranch': '采用当前分支',
   'worktree.retryRecovery': '重试恢复',
   'worktree.cancelPendingCleanup': '保留文件并取消未决清理',
+  'worktree.cancelPendingCreate': '保留文件与分支并取消创建',
+  'worktree.cancelPendingCreateDescription': '仅取消本次创建意图并保存恢复备份。目录、文件、Git 分支和原生 Session 全部保留，不代表磁盘清理完成。之后请使用不同名称重试创建；残留目录和分支需另行检查。',
   'worktree.adoptDescription': '将记录分支从“{previous}”更新为“{current}”？只更新插件索引，会话绑定和磁盘文件保持不变。',
   'worktree.adoptBeforeClean': '请先采用当前分支；分离 HEAD 时请先在 Git 中切换到分支。',
   'worktree.cleaned': 'Worktree 已移除',
@@ -527,9 +530,12 @@ export const zh = {
 export type WorktreeLocaleKey = keyof typeof zh;
 
 export const en = {
+  'settings.sessionPanel': 'Show Worktree panel information',
+  'settings.sessionPanelHint': 'Show the Worktree section in the Session panel. Turning it off pauses section reads and watches; Dashboard stays available.',
   'attribution.label': 'from {plugin}',
   'attribution.before': 'This component comes from the ',
   'attribution.after': ' plugin. Feel free to open an issue or leave a star—your encouragement and feedback mean a lot to us.',
+  'section.title': 'Worktree',
   'popover.title': 'Worktree panel',
   'popover.loading': 'Refreshing…',
   'popover.failed': 'Unable to read this Session’s Worktree. Retry to refresh.',
@@ -578,8 +584,6 @@ export const en = {
   'tools.runtimeReadFailed': 'Unable to read the Agent tool status. Retry to check the current status.',
   'tools.loading': 'Loading tool settings…',
   "settings.general": "General",
-  "settings.panelAutoOpen": "Open the Worktree panel automatically",
-  "settings.panelAutoOpenHint": "On, each Session opens the header Worktree panel by default. Off, Sessions start collapsed and the header branch button still opens it on demand.",
   "tools.command": "Worktree tools",
   "tools.commandHint": "Enable /cluworktree to activate the selected capabilities in the current conversation. Turning this off removes the command.",
   "tools.auto": "Automatically inject Worktree tools",
@@ -879,6 +883,8 @@ export const en = {
   'worktree.adoptBranch': 'Adopt current branch',
   'worktree.retryRecovery': 'Retry recovery',
   'worktree.cancelPendingCleanup': 'Keep files and cancel pending cleanup',
+  'worktree.cancelPendingCreate': 'Keep files and branch and cancel creation',
+  'worktree.cancelPendingCreateDescription': 'Cancel only this creation intent and save a recovery backup. The directory, files, Git branch and native Sessions are retained. This does not complete disk cleanup. Retry creation with a different name; inspect the residual directory and branch separately.',
   'worktree.adoptDescription': 'Update the recorded branch from “{previous}” to “{current}”? Only the plugin index changes; Session bindings and disk files are preserved.',
   'worktree.adoptBeforeClean': 'Adopt the current branch first; for detached HEAD, check out a branch in Git first.',
   'worktree.cleaned': 'Worktree removed',

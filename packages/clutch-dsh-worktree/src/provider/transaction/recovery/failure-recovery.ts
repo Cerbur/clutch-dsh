@@ -14,7 +14,7 @@ import type {
   CleanWorktreeTransactionInput,
 } from '../types.js';
 import { pathExists } from '../support/paths.js';
-import { recoveryError, normalizeGitError } from '../support/journal.js';
+import { recoveryError, normalizeGitError, failureDetails } from '../support/journal.js';
 import { findExactWorktree } from '../support/inspection.js';
 import {
   publishCreated,
@@ -37,19 +37,22 @@ export async function reconcileCreateFailure(
     readonly error: unknown;
   },
 ): Promise<WorktreeRecord> {
-  let live: readonly GitWorktreeInfo[];
+  const originalFailure = { ...failureDetails(options.error, 'reconcile-create-failure'), phase: options.pending.phase, operation: 'create-worktree' };
+  let exact: GitWorktreeInfo | undefined;
   try {
-    live = await dependencies.git.listWorktrees(options.gitRoot);
+    const live = await dependencies.git.listWorktrees(options.gitRoot);
+    exact = await findExactWorktree(live, options.input.targetPath, options.input.targetBranch);
   } catch (inspectionError) {
     await markRecovery(options.locked, options.pending, 'WORKTREE_RECOVERY_REQUIRED');
     throw recoveryError(`Unable to inspect Git after create failure: ${options.input.targetPath}`, {
       workspaceId: options.input.workspaceId,
       operationId: options.pending.id,
       targetPath: options.input.targetPath,
-      cause: String(inspectionError),
+      ...originalFailure,
+      inspectionCause: String(inspectionError).slice(0, 4096),
+      inspectionStage: 'reconcile-create-inspection',
     });
   }
-  const exact = await findExactWorktree(live, options.input.targetPath, options.input.targetBranch);
   if (exact && exact.detached !== true) {
     // A captured acquisition commit is never replaced. Only a record that could
     // not capture one (adapter without resolveCommit) adopts the live HEAD from
@@ -77,7 +80,9 @@ export async function reconcileCreateFailure(
         workspaceId: options.input.workspaceId,
         operationId: options.pending.id,
         targetPath: options.input.targetPath,
-        cause: String(inspectionError),
+        ...originalFailure,
+        inspectionCause: String(inspectionError).slice(0, 4096),
+        inspectionStage: 'reconcile-create-inspection',
       },
     );
   }
@@ -96,7 +101,9 @@ export async function reconcileCreateFailure(
         workspaceId: options.input.workspaceId,
         operationId: options.pending.id,
         targetPath: options.input.targetPath,
-        cause: String(inspectionError),
+        ...originalFailure,
+        inspectionCause: String(inspectionError).slice(0, 4096),
+        inspectionStage: 'reconcile-create-inspection',
       },
     );
   }
@@ -116,6 +123,10 @@ export async function reconcileCreateFailure(
       workspaceId: options.input.workspaceId,
       operationId: options.pending.id,
       targetPath: options.input.targetPath,
+      ...originalFailure,
+      targetExists,
+      branchAmbiguous,
+      branch: options.pending.branch,
     },
   );
 }

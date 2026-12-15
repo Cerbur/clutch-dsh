@@ -1,3 +1,4 @@
+import type { SessionPanelSectionOwnerProps } from '@deepseek-ai/dsh-client-ui-session-panel/client';
 import type { ConversationHeaderActionOwnerProps, InputZone } from '@deepseek-ai/dsh-client-ui-conversation/client';
 import type { UseProjection } from '@deepseek-ai/dsh-api-session-controller/client';
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client';
@@ -34,6 +35,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
       scope: 'session';
       owner: ConversationHeaderActionOwnerProps;
     };
+    'conversation.session.panel.section': { kind: 'list'; scope: 'session'; owner: SessionPanelSectionOwnerProps };
+    'conversation.session.panel.section.actions': { kind: 'keyed'; scope: 'session' };
     'clutch.worktree.directoryFlow': { kind: 'single'; scope: 'root'; owner: DirectoryFlowOwnerProps };
     'shell.overlay': {
       kind: 'list';

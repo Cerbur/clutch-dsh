@@ -84,6 +84,7 @@ for (const nativeScroller of [true, false]) test(`workspace slot preserves shell
     '../context/WorktreeHeroContext.js': { WorktreeHeroContext: () => null },
     '../view/SidebarViewSwitch.js': { SidebarViewSwitch: () => null },
     '../view/view-mode-dispatch.js': { registerViewModeSetter: () => {} },
+    '../dashboard/WorktreeSessionSection.js': { WorktreeSectionDialogs: () => null },
   });
   const entries = [];
   const nativeRenderer = await readFile(new URL(import.meta.resolve('@deepseek-ai/dsh-client-ui-renderer/client')), 'utf8');
