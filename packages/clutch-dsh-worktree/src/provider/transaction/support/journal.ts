@@ -1,6 +1,6 @@
 import { gitWorktreeRoot } from '../../../contract/index.js';
 import { randomUUID } from 'node:crypto';
-import type { WorktreeRecord } from '../../../contract/index.js';
+import type { WorktreeRecord, WorktreeErrorDetails } from '../../../contract/index.js';
 import { createRepositoryFingerprint } from '../../git/repository-fingerprint.js';
 import type {
   CleanWorktreePendingOperation,
@@ -29,9 +29,21 @@ export function removeRecoveryIssue(
 
 export function recoveryError(
   message: string,
-  details: Record<string, string | number | readonly string[]> = {},
+  details: WorktreeErrorDetails = {},
 ): WorktreeProviderError {
   return providerError('WORKTREE_RECOVERY_REQUIRED', message, details);
+}
+
+/** Preserve the first failure while a secondary reconciliation probe may also fail. */
+export function failureDetails(error: unknown, stage: string): WorktreeErrorDetails {
+  const code = error !== null && typeof error === 'object' && 'code' in error ? error.code : undefined;
+  const details = error instanceof WorktreeProviderError ? error.details : {};
+  return {
+    ...details,
+    cause: String(error).slice(0, 4096),
+    causeCode: details.causeCode ?? (typeof code === 'string' ? code : 'GIT_OPERATION_FAILED'),
+    stage,
+  };
 }
 
 export function normalizeGitError(

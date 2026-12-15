@@ -788,6 +788,12 @@ the error notification offers **Keep files and cancel pending cleanup**, submitt
 ID to `recoverWorktrees` regardless of the error code, including Git failures. Without that
 capability, only the supported recovery error codes offer a retry. This is an explicit, non-destructive cancellation backed by a durable
 Host backup; the Client never clears journals or infers cleanup completion. Stale IDs are rejected.
+For an unresolved create, the Host additionally supplies `quarantineOperationType: create-worktree`
+and the target/branch. **Keep files and branch and cancel creation** opens
+`PendingCreateQuarantineDialog`; cancel/Escape sends nothing. The dialog shows the exact
+operation, path and branch and explains preservation. Confirm submits the ID with
+`quarantineConfirmed: true`; mode/manager changes retire the dialog. Lifecycle state and
+the existing mutation/error event path own this flow. No Client journal edits or Git probes occur.
 Successful actions refresh the owning Workspace without clearing ready content;
 failures retain the existing projection and remain visible. Clean is disabled for drift until
 a branch is adopted, while forget and archive retain their existing lifecycle semantics.

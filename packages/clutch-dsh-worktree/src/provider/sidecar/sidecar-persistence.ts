@@ -25,6 +25,7 @@ export class SidecarPersistence {
   readonly workspaceRoot: string;
   readonly lockRoot: string;
   readonly quarantineRoot: string;
+  readonly createQuarantineRoot: string;
 
   private readonly dshHome: string;
   private readonly mutationLock: CrossProcessMutationLock;
@@ -39,6 +40,7 @@ export class SidecarPersistence {
     this.workspaceRoot = path.join(this.pluginRoot, 'workspaces');
     this.lockRoot = path.join(this.pluginRoot, 'locks');
     this.quarantineRoot = path.join(this.pluginRoot, 'cleanup-quarantine');
+    this.createQuarantineRoot = path.join(this.pluginRoot, 'create-quarantine');
     this.mutationLock = new CrossProcessMutationLock({ lockRoot: this.lockRoot, signal });
   }
 
@@ -60,7 +62,11 @@ export class SidecarPersistence {
     return this.mutationLock.run(`workspace:${workspaceId}`, async (lock) => {
       lock.assertHeld();
       const locked: LockedSidecarStore = {
-        quarantinePendingCleanup: (operationId) => this.quarantinePendingCleanup(workspaceId, operationId, lock),
+        quarantinePendingCleanup: (operationId) => this.quarantinePending(workspaceId, operationId, 'clean-worktree', lock),
+        quarantinePendingCreate: (operationId, confirmed) => {
+          if (confirmed !== true) throw providerError('WORKTREE_RECOVERY_REQUIRED', 'Confirm that files and branch will be retained before cancelling creation', { workspaceId, operationId });
+          return this.quarantinePending(workspaceId, operationId, 'create-worktree', lock);
+        },
         read: async () => {
           lock.assertHeld();
           return (await this.readSnapshot(workspaceId)).snapshot;
@@ -75,63 +81,94 @@ export class SidecarPersistence {
   }
 
   /** No Git/path probes: cancelling intent never attests to the checkout's identity or cleanup. */
-  private async quarantinePendingCleanup(
+  private async quarantinePending(
     workspaceId: string,
     operationId: string,
+    kind: 'clean-worktree' | 'create-worktree',
     lock: { assertHeld(): void },
   ): Promise<void> {
     lock.assertHeld();
     if (typeof operationId !== 'string' || operationId.trim() === '') {
-      throw providerError('WORKTREE_RECOVERY_REQUIRED', 'An exact cleanup operation ID is required', { workspaceId });
+      throw providerError('WORKTREE_RECOVERY_REQUIRED', 'An exact pending operation ID is required', { workspaceId });
     }
     const current = await this.read(workspaceId);
     const pending = current.pendingOperation;
+    const quarantineRoot = kind === 'create-worktree' ? this.createQuarantineRoot : this.quarantineRoot;
     const key = createHash('sha256').update(JSON.stringify([workspaceId, operationId])).digest('hex');
-    const backupPath = path.join(this.quarantineRoot, `${key}.json`);
+    const backupPath = path.join(quarantineRoot, `${key}.json`);
     let backup: SidecarSnapshot | undefined;
     try {
       if (!(await lstat(backupPath)).isFile()) throw new Error('Backup must be a regular file');
       backup = validateSidecarSnapshot(JSON.parse(await readFile(backupPath, 'utf8')), backupPath, this.worktreeRoot);
       if (backup.workspaceId !== workspaceId || backup.pendingOperation?.id !== operationId ||
-          backup.pendingOperation.type !== 'clean-worktree') throw new Error('Backup identity mismatch');
+          backup.pendingOperation.type !== kind || backup.pendingOperation.phase !== 'recovery-needed') throw new Error('Backup identity mismatch');
     } catch (error) {
       if ((error as { code?: string }).code !== 'ENOENT') {
-        throw providerError('SIDECAR_UNAVAILABLE', 'Unable to verify cleanup quarantine backup', { workspaceId, operationId, backupPath, cause: String(error) });
+        throw providerError('SIDECAR_UNAVAILABLE', 'Unable to verify pending-operation quarantine backup', { workspaceId, operationId, backupPath, cause: String(error) });
       }
     }
-    if (!pending && backup) return; // A completed cancellation is safe to retry after restart.
+    if (!pending && backup) {
+      if (kind === 'create-worktree' && (current.repositoryFingerprint !== backup.repositoryFingerprint ||
+          current.worktrees.some(item => item.worktreeId === backup.pendingOperation?.worktreeId) ||
+          current.bindings.some(item => item.worktreeId === backup.pendingOperation?.worktreeId))) {
+        throw providerError('WORKTREE_IDENTITY_CHANGED', 'Workspace identity changed after create quarantine', { workspaceId, operationId });
+      }
+      return; // A completed cancellation is safe to retry after restart.
+    }
     const record = current.worktrees.find((item) => item.worktreeId === pending?.worktreeId);
-    if (!pending || pending.id !== operationId || pending.type !== 'clean-worktree' ||
-        pending.phase !== 'recovery-needed' || !record || record.status !== 'removed' || record.diskCleanup === 'completed') {
-      throw providerError('WORKTREE_RECOVERY_REQUIRED', 'Only the exact unresolved archived-worktree cleanup can be cancelled', { workspaceId, operationId });
+    if (!pending || pending.id !== operationId || pending.type !== kind || pending.workspaceId !== workspaceId ||
+        pending.phase !== 'recovery-needed' ||
+        (kind === 'clean-worktree' && (!record || record.status !== 'removed' || record.diskCleanup === 'completed')) ||
+        (kind === 'create-worktree' && (record || current.bindings.some(item => item.worktreeId === pending.worktreeId) ||
+          current.worktrees.some(item => item.absolutePath === pending.targetPath || item.gitRootPath === pending.targetPath || (pending.type === 'create-worktree' && item.absolutePath === pending.workspacePath))))) {
+      throw providerError('WORKTREE_RECOVERY_REQUIRED', 'Only the exact unresolved unrecorded create or archived cleanup intent can be cancelled', { workspaceId, operationId });
+    }
+    if (kind === 'create-worktree' && (!pending.repositoryFingerprint || pending.repositoryFingerprint !== current.repositoryFingerprint)) {
+      throw providerError('WORKTREE_IDENTITY_CHANGED', 'Create journal and Workspace repository identities differ', { workspaceId, operationId });
     }
     if (backup && (backup.pendingOperation?.targetPath !== pending.targetPath ||
         backup.pendingOperation.worktreeId !== pending.worktreeId ||
         backup.pendingOperation.repositoryFingerprint !== pending.repositoryFingerprint)) {
-      throw providerError('WORKTREE_IDENTITY_CHANGED', 'Cleanup quarantine backup does not match the pending operation', { workspaceId, operationId, backupPath });
+      throw providerError('WORKTREE_IDENTITY_CHANGED', 'Quarantine backup does not match the pending operation', { workspaceId, operationId, backupPath });
+    }
+    if (kind === 'create-worktree' && backup && (backup.repositoryFingerprint !== current.repositoryFingerprint ||
+        JSON.stringify(backup.pendingOperation) !== JSON.stringify(pending))) {
+      throw providerError('WORKTREE_IDENTITY_CHANGED', 'Create quarantine backup does not match the exact intent', { workspaceId, operationId, backupPath });
+    }
+    if (backup) {
+      // A prior rename may have succeeded before a directory-sync failure.
+      try {
+        await syncFile(backupPath);
+        await syncDirectory(quarantineRoot, { required: kind === 'create-worktree' });
+        await syncDirectory(this.pluginRoot, { required: kind === 'create-worktree' });
+      } catch (error) {
+        throw providerError('SIDECAR_UNAVAILABLE', 'Unable to sync quarantine backup', { workspaceId, operationId, backupPath, cause: String(error) });
+      }
     }
     if (!backup) {
       // Preserve the complete original shard, including acquisition facts and bindings.
       // Backup must be durable before the journal is retired; fsync errors are fatal.
-      await mkdir(this.quarantineRoot, { recursive: true });
-      await syncDirectory(this.pluginRoot);
-      const raw = await readFile(this.getShardPath(workspaceId), 'utf8');
       const temporaryPath = `${backupPath}.${randomUUID()}.tmp`;
       try {
+        await mkdir(quarantineRoot, { recursive: true });
+        await syncDirectory(this.pluginRoot, { required: kind === 'create-worktree' });
+        const raw = await readFile(this.getShardPath(workspaceId), 'utf8');
         await writeFile(temporaryPath, raw, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
         await syncFile(temporaryPath);
         lock.assertHeld();
         await rename(temporaryPath, backupPath);
-        await syncDirectory(this.quarantineRoot);
+        await syncDirectory(quarantineRoot, { required: kind === 'create-worktree' });
       } catch (error) {
-        throw providerError('SIDECAR_UNAVAILABLE', 'Unable to persist cleanup quarantine backup', { workspaceId, operationId, backupPath, cause: String(error) });
+        throw providerError('SIDECAR_UNAVAILABLE', 'Unable to persist pending-operation quarantine backup', { workspaceId, operationId, backupPath, cause: String(error) });
       } finally {
         await unlink(temporaryPath).catch(() => undefined);
       }
     }
     await this.mutateLocked(workspaceId, (snapshot) => {
-      if (snapshot.pendingOperation?.id !== operationId) {
-        throw providerError('WORKTREE_RECOVERY_REQUIRED', 'Pending cleanup changed during quarantine', { workspaceId, operationId });
+      if (snapshot.pendingOperation?.id !== operationId ||
+          (kind === 'create-worktree' && (JSON.stringify(snapshot.pendingOperation) !== JSON.stringify(pending) ||
+            snapshot.repositoryFingerprint !== current.repositoryFingerprint))) {
+        throw providerError('WORKTREE_RECOVERY_REQUIRED', 'Pending intent changed during quarantine', { workspaceId, operationId });
       }
       const { pendingOperation: _pending, recoveryIssues, ...rest } = snapshot;
       void _pending;
@@ -304,6 +341,7 @@ export class SidecarPersistence {
       [this.workspaceRoot, 'Workspace shard root'],
       [this.lockRoot, 'Mutation lock root'],
       [this.quarantineRoot, 'Cleanup quarantine root'],
+      [this.createQuarantineRoot, 'Create quarantine root'],
     ] as const) {
       try {
         if ((await lstat(pathname)).isSymbolicLink()) {

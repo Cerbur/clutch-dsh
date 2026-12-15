@@ -889,6 +889,27 @@ registration yourself, or use **Remove from Management** to retain its files wit
 it. Any later disk cleanup still requires the normal confirmation and identity checks.
 If the backup cannot be written, cancellation fails and the original journal stays intact.
 
+An unresolved creation can likewise block its Workspace. Choose **Retry recovery** first.
+A valid registered checkout is recovered normally. If the pending create still cannot be
+reconciled, **Keep files and branch and cancel creation** opens a confirmation showing the
+exact operation, directory and branch. Cancel or Escape makes no request; switching mode or
+Host retires the confirmation. Confirming saves the complete plugin index in
+`$dshHome/clutch-dsh-worktree/create-quarantine/` before cancelling only that intent.
+Files, branch, native Sessions and unrelated management facts remain intact; no active or
+cleaned Worktree record is fabricated. A stale ID, another Workspace, a different phase or
+conflicting managed record is rejected. A backup or required file/directory-sync failure keeps
+the journal blocked. The same confirmed request can be retried after restart. Success resolves
+the originating error and refreshes only that Workspace with existing ready content preserved;
+failure is recorded once, including failures arriving after the view closes. Retry creation with
+a different name; inspect or repair the retained checkout and branch separately. Automatic
+recovery never infers success or cancels intent merely because Git registration is absent.
+
+Create-failure diagnostics retain the original bounded cause/causeCode, execution phase,
+reconciliation stage and available Git process facts. If inspection also fails its cause is
+reported separately; the original incident's initial Git failure cannot be inferred from a
+recovery-required code alone. Original runtime error details are not copied into the relationship
+journal, and error history still clears on page refresh.
+
 ### Archive or remove a Worktree
 
 - **Archive Worktree** is non-destructive. It keeps the directory, bindings, instructions, and

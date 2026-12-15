@@ -21,6 +21,8 @@ type Input = {
   >;
   lifecycleState: Pick<
     ReturnType<typeof useLifecycleState>,
+    | 'pendingCreateQuarantine'
+    | 'setPendingCreateQuarantine'
     | 'worktreeCleanDisk'
     | 'worktreeForget'
     | 'cleanupGuard'
@@ -47,6 +49,8 @@ export function useLifecycleActions({ read, lifecycleState, source, props, mutat
   const {
     worktreeCleanDisk,
     worktreeForget,
+    pendingCreateQuarantine,
+    setPendingCreateQuarantine,
     setWorktreeBranchAdoption,
     worktreeBranchAdoption,
     branchAdoptionGuard,
@@ -74,6 +78,7 @@ export function useLifecycleActions({ read, lifecycleState, source, props, mutat
     if (!manager || error === undefined || typeof workspaceId !== 'string') return null;
     const quarantineOperationId = error.details?.quarantineOperationId;
     const canQuarantine = typeof quarantineOperationId === 'string' && quarantineOperationId.length > 0;
+    const isCreate = canQuarantine && error.details?.quarantineOperationType === 'create-worktree';
     if (
       !canQuarantine &&
       ![
@@ -84,9 +89,14 @@ export function useLifecycleActions({ read, lifecycleState, source, props, mutat
     )
       return null;
     return {
-      label: t(canQuarantine ? 'worktree.cancelPendingCleanup' : 'worktree.retryRecovery'),
+      label: t(isCreate ? 'worktree.cancelPendingCreate' : canQuarantine ? 'worktree.cancelPendingCleanup' : 'worktree.retryRecovery'),
       disabled: actionPending,
       onClick: () => {
+          if (actionPending) return;
+          if (isCreate) {
+            setPendingCreateQuarantine(error);
+            return;
+          }
           void runMutation(async () => {
             await manager.recoverWorktrees({ workspaceId, ...(canQuarantine ? { quarantineOperationId } : {}) });
             if (error.reportId) worktreeNotifications.resolve(error.reportId);
@@ -96,6 +106,20 @@ export function useLifecycleActions({ read, lifecycleState, source, props, mutat
           });
       },
     };
+  };
+  const confirmCreateQuarantine = async (): Promise<void> => {
+    const error = pendingCreateQuarantine;
+    const workspaceId = error?.details?.workspaceId;
+    const operationId = error?.details?.quarantineOperationId;
+    if (!manager || actionPending || typeof workspaceId !== 'string' || typeof operationId !== 'string' ||
+        error?.details?.quarantineOperationType !== 'create-worktree') return;
+    const guard = lifecycleState.cleanupGuard.current;
+    const generation = guard.begin();
+    await runMutation(async () => {
+      await manager.recoverWorktrees({ workspaceId, quarantineOperationId: operationId, quarantineConfirmed: true });
+      if (error.reportId) worktreeNotifications.resolve(error.reportId);
+      if (guard.isCurrent(generation)) setPendingCreateQuarantine(undefined);
+    }, { scope: { kind: 'workspace', workspaceId }, preserveCurrent: true });
   };
   const branchActions = (record: WorktreeRecord) => ({
     onAdoptBranch:
@@ -171,6 +195,7 @@ export function useLifecycleActions({ read, lifecycleState, source, props, mutat
     cleanDiskTarget,
     forgetTarget,
     recoveryAction,
+    confirmCreateQuarantine,
     branchActions,
     refreshBranchAdoption,
     branchLabel,

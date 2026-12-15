@@ -22,8 +22,8 @@ export async function syncFile(pathname: string): Promise<void> {
   }
 }
 
-/** Directory sync is best effort because Windows and several filesystems do not support it. */
-export async function syncDirectory(pathname: string): Promise<void> {
+/** Ordinary shards allow unsupported-platform fallback; intent backups may require a durable directory entry. */
+export async function syncDirectory(pathname: string, options: { readonly required?: boolean } = {}): Promise<void> {
   try {
     const handle = await open(pathname, 'r');
     try {
@@ -32,6 +32,6 @@ export async function syncDirectory(pathname: string): Promise<void> {
       await handle.close();
     }
   } catch (error) {
-    if (!hasCode(error, DIRECTORY_SYNC_FALLBACK_CODES)) throw error;
+    if (options.required || !hasCode(error, DIRECTORY_SYNC_FALLBACK_CODES)) throw error;
   }
 }
