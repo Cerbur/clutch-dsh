@@ -188,6 +188,7 @@ function DashboardFactRow({
 
 export function WorktreeBaselineEditor({
   iconOnly = false,
+  dialogOnly = false,
   value,
   renderValue,
   branches,
@@ -196,12 +197,15 @@ export function WorktreeBaselineEditor({
   onSave,
   onFetch,
   onLoad,
+  onDismiss,
   t,
   disabled,
   context,
 }: {
   readonly value?: string;
   readonly iconOnly?: boolean;
+  /** Mount only the baseline picker modal (used when a root overlay hosts the dialog). */
+  readonly dialogOnly?: boolean;
   readonly renderValue?: (value: string | undefined) => ReactNode;
   readonly branches: readonly BranchRecord[];
   readonly loading: boolean;
@@ -209,12 +213,13 @@ export function WorktreeBaselineEditor({
   readonly onSave?: (baseBranch: string, expectedBaseBranch?: string) => Promise<string>;
   readonly onFetch?: () => Promise<readonly BranchRecord[]>;
   readonly onLoad?: () => Promise<readonly BranchRecord[]>;
+  readonly onDismiss?: () => void;
   readonly t: WorktreeTranslate;
   readonly disabled: boolean;
   readonly context?: string;
 }) {
   const [saved, setSaved] = useState(value);
-  const [draft, setDraft] = useState<string>();
+  const [draft, setDraft] = useState<string | undefined>(dialogOnly ? (value ?? '') : undefined);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<WorktreeViewError>();
   const reportIdsRef = useRef<ReportId[]>([]);
@@ -226,7 +231,7 @@ export function WorktreeBaselineEditor({
   // Workspace projections omit the branch catalog; this editor owns on-demand results.
   const [fetched, setFetched] = useState<readonly BranchRecord[]>();
   const [reading, setReading] = useState(false);
-  const editorOpen = useRef(false);
+  const editorOpen = useRef(dialogOnly);
   const editorGeneration = useRef(0);
   const requestGeneration = useRef(0);
   const roster = fetched ?? branches;
@@ -262,6 +267,7 @@ export function WorktreeBaselineEditor({
     setDraft(undefined);
     reportIdsRef.current = [];
     setError(undefined);
+    onDismiss?.();
   };
   const openEditor = () => {
     editorOpen.current = true;
@@ -313,6 +319,7 @@ export function WorktreeBaselineEditor({
         editorGeneration.current++;
         requestGeneration.current++;
         setDraft(undefined);
+        onDismiss?.();
       }
     } catch (cause) {
       const failure = toWorktreeViewError(cause);
@@ -359,7 +366,7 @@ export function WorktreeBaselineEditor({
           ) : undefined;
   return (
     <>
-      {iconOnly ? editAction : <DashboardFactRow
+      {dialogOnly ? null : iconOnly ? editAction : <DashboardFactRow
         label={t('dashboard.base')}
         baseline
         action={editAction}
@@ -432,7 +439,7 @@ export function WorktreeBaselineEditor({
 
 /** Shared baseline-sync dialog, request identity, retry and late-result handling. */
 export function useWorktreeBaselineSync({
-  record, displayedBaseline, manager, onSyncBaseline, onOpenSession, t, disabled = false,
+  record, displayedBaseline, manager, onSyncBaseline, onOpenSession, t, disabled = false, initialOpen = false, onDismiss,
 }: {
   record: DashboardRecord;
   displayedBaseline?: string;
@@ -441,9 +448,11 @@ export function useWorktreeBaselineSync({
   onOpenSession: (sessionId: string) => void;
   t: WorktreeTranslate;
   disabled?: boolean;
+  initialOpen?: boolean;
+  onDismiss?: () => void;
 }) {
   const id = useId();
-  const [syncOpen, setSyncOpen] = useState(false);
+  const [syncOpen, setSyncOpen] = useState(initialOpen);
   const [syncStrategy, setSyncStrategy] = useState<WorktreeSyncStrategy>('rebase');
   const [syncPending, setSyncPending] = useState(false);
   const [syncError, setSyncError] = useState<WorktreeViewError>();
@@ -459,16 +468,17 @@ export function useWorktreeBaselineSync({
     syncRequest.current = undefined;
     partialReport.current = undefined;
     syncErrorReportsRef.current = [];
-    setSyncOpen(false);
+    setSyncOpen(initialOpen);
     setSyncPending(false);
     setSyncError(undefined);
     setSyncResult(undefined);
     return () => { syncGeneration.current++; };
-  }, [record.workspaceId, record.worktreeId, displayedBaseline, manager]);
+  }, [record.workspaceId, record.worktreeId, displayedBaseline, manager, initialOpen]);
   const closeSync = () => {
     if (syncBusy.current) return;
     syncGeneration.current++;
     setSyncOpen(false);
+    onDismiss?.();
   };
   const startSync = async () => {
     if (disabled || syncBusy.current || syncResult || !onSyncBaseline || !displayedBaseline) return;
@@ -501,6 +511,7 @@ export function useWorktreeBaselineSync({
       setSyncResult(result);
       if (result.status === 'dispatched') {
         setSyncOpen(false);
+        onDismiss?.();
         onOpenSession(result.sessionId);
       }
     } catch (cause) {
@@ -528,7 +539,7 @@ export function useWorktreeBaselineSync({
         className={styles.dashboardBaselineModal}
         footer={<>
           <Button variant="outline" disabled={syncPending} onClick={closeSync}>{t('dashboard.cancelBase')}</Button>
-          {syncResult ? <Button variant="primary" onClick={() => onOpenSession(syncResult.sessionId)}>
+          {syncResult ? <Button variant="primary" onClick={() => { closeSync(); onOpenSession(syncResult.sessionId); }}>
             {t('dashboard.sync.openSession')}
           </Button> : <Button variant="primary" disabled={syncPending || disabled || !onSyncBaseline || !displayedBaseline} onClick={() => void startSync()}>
             {t(syncPending ? 'dashboard.sync.creating' : 'dashboard.sync.create')}

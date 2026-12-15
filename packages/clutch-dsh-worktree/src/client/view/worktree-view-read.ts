@@ -416,8 +416,8 @@ export function createWorktreeViewReader(
           try {
             view = await read(workspaceId);
           } catch (error) {
-            options.signal?.throwIfAborted();
             if (disposed || generation === entry.generation) throw error;
+            options.signal?.throwIfAborted();
             continue;
           }
           options.signal?.throwIfAborted();

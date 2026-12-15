@@ -90,14 +90,21 @@ export function PluginAttribution({ t, cardContainer }: {
       dismiss();
       restoreFocus();
     };
+    const stopBubblePointerDown = (event: PointerEvent) => {
+      // Prevent host overlay bubble listeners (e.g. SessionPanel) from dismissing on card clicks.
+      event.stopPropagation();
+    };
+    const cardElement = card.current;
     document.addEventListener('pointerdown', outside, true);
     document.addEventListener('focusin', focus);
-    // Capture before the parent popover's document-bubble Escape listener.
+    // Capture before parent surface document-bubble Escape listeners.
     document.addEventListener('keydown', escape, true);
+    cardElement?.addEventListener('pointerdown', stopBubblePointerDown);
     return () => {
       document.removeEventListener('pointerdown', outside, true);
       document.removeEventListener('focusin', focus);
       document.removeEventListener('keydown', escape, true);
+      cardElement?.removeEventListener('pointerdown', stopBubblePointerDown);
     };
   }, [open]);
 

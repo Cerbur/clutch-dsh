@@ -228,7 +228,7 @@ test('built Client entry reads the blank binding projection and opens the regist
   assert.equal(await injected.openNativeChanges(record, [], () => true), 'unavailable');
 });
 
-test('popover native entry never manages Forge or switches Sessions and rejects late authorization', async (t) => {
+test('Session section native entry never manages Forge or switches Sessions and rejects late authorization', async (t) => {
   let registered = true;
   let current = blankId;
   let verify = async () => true;
@@ -236,7 +236,7 @@ test('popover native entry never manages Forge or switches Sessions and rejects 
   const f = await loadClientEntry({
     workspaceSnapshot: { items: [{ workspaceId: 'ws', path: record.absolutePath, sessionIds: [blankId] }] },
     rpc: { call: async (_channel, endpoint) => {
-      assert.equal(endpoint.startsWith('pluginManager/'), false, 'popover must not manage Forge');
+      assert.equal(endpoint.startsWith('pluginManager/'), false, 'section must not manage Forge');
       return { ok: true, value: { ok: true,
         value: endpoint.endsWith('/canOpenNativeChanges') ? await verify() : [] } };
     } },
@@ -254,10 +254,14 @@ test('popover native entry never manages Forge or switches Sessions and rejects 
     getSnapshot: () => ({ openState: 'open' }),
     projections: { faceOf: () => ({ getSnapshot: () => record.absolutePath }) },
   } });
-  const popover = f.registrationsById.get('clutch-dsh-worktree-popover').options.inject();
-  const open = () => popover.openNativeChanges(record, blankId, () => true);
+  const section = f.registrationsById.get('clutch-dsh-worktree').options.inject();
+  const open = (scope) => section.openNativeChanges(record, blankId, () => true, scope);
   assert.equal(await open(), 'opened');
-  assert.equal(popover.dashboardStore.getSnapshot(), undefined);
+  assert.equal(await open('uncommitted'), 'opened');
+  assert.equal(f.registrationsBySlot.get('shell.overlay').options.inject().dashboardStore.getSnapshot(), undefined);
+  assert.equal(await section.openNativeChanges(record, 'secondary-chat-session', () => true), 'unavailable',
+    'secondary Chat view falls back to Dashboard instead of returning stale');
+  assert.equal(await section.openNativeChanges(record, 'secondary-chat-session', () => true, 'uncommitted'), 'unavailable');
   registered = false;
   assert.equal(await open(), 'unavailable');
   registered = true;
@@ -269,7 +273,7 @@ test('popover native entry never manages Forge or switches Sessions and rejects 
   current = 'other';
   release(true);
   assert.equal(await pending, 'stale');
-  assert.equal(opens, 1);
+  assert.equal(opens, 2);
   assert.deepEqual(f.openedSessions, []);
 });
 
@@ -439,4 +443,48 @@ test('built Client continues through a lost enable response and delayed Session 
   assert.equal(calls.at(-2), 'worktreeManager/canOpenNativeChanges');
   assert.equal(calls.filter((call) => call === 'worktreeManager/canOpenNativeChanges').length, 3,
     'preflight, verification after activation, and revalidation after the native adoption error');
+});
+
+test('syncAuthority keeps post-open scope sync alive when opening the right sidebar hides the caller', async () => {
+  const f = fixture();
+  let callerMounted = true;
+  let dashboardClosed = true;
+  const seen = [];
+  let finish;
+  let authority;
+  let syncSignal;
+  const navigation = createNativeChangesNavigation({
+    screen: () => f.screen,
+    sidebar: () => ({
+      accepts: () => true,
+      open: (address) => {
+        f.calls.push(['resource', address]);
+        // Opening the right sidebar can shrink the gutter and unmount a docked Session panel.
+        callerMounted = false;
+      },
+    }),
+    manager: { canOpenNativeChanges: async () => true },
+    openSession: () => assert.fail('must not switch'),
+    syncAuthority: () => dashboardClosed,
+    syncBase: async (_record, _sessionId, _address, isCurrent, signal, baseBranch, scope) => {
+      seen.push({ baseBranch, scope });
+      authority = isCurrent;
+      syncSignal = signal;
+      await new Promise((resolve) => { finish = resolve; });
+    },
+  });
+  const pending = navigation.open(record, [], () => callerMounted, undefined, undefined, { scope: 'uncommitted' });
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(callerMounted, false);
+  assert.equal(authority(), true, 'unmounting the docked Session panel after open must not cancel scope sync');
+  assert.equal(syncSignal.aborted, false);
+  assert.deepEqual(seen, [{ baseBranch: undefined, scope: 'uncommitted' }]);
+  dashboardClosed = false;
+  assert.equal(authority(), false, 'opening Dashboard still retires post-open scope sync');
+  finish();
+  assert.equal(await pending, 'opened');
+  navigation.dispose();
+  f.navigation.dispose();
 });

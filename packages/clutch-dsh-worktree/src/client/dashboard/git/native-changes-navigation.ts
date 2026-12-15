@@ -36,7 +36,10 @@ export function createNativeChangesNavigation(options: {
   readonly pollMs?: number;
   readonly onDiagnostic?: (event: NativeDiffDiagnostic) => void;
   readonly syncBase?: (record: DashboardRecord, sessionId: string, address: string,
-    isCurrent: () => boolean, signal: AbortSignal, baseBranch: string | undefined) => Promise<unknown>;
+    isCurrent: () => boolean, signal: AbortSignal, baseBranch: string | undefined,
+    scope?: 'branch' | 'uncommitted') => Promise<unknown>;
+  /** Optional post-open sync authority when opening the right sidebar can hide the caller (e.g. docked Session panel). */
+  readonly syncAuthority?: () => boolean;
 }) {
   let disposed = false;
   const pending = new Set<AbortController>();
@@ -45,16 +48,21 @@ export function createNativeChangesNavigation(options: {
     dispose() { disposed = true; for (const controller of pending) controller.abort(); },
     open(record: DashboardRecord, sessionIds: readonly string[], isCurrent: () => boolean,
       openSession = options.openSession, confirm?: ConfirmNativeForge,
-      baseSelection?: { readonly baseBranch?: string }): Promise<NativeChangesResult> {
+      baseSelection?: { readonly baseBranch?: string; readonly scope?: 'branch' | 'uncommitted' }): Promise<NativeChangesResult> {
       // An explicit empty selection (Main's None) must not reuse the saved Base.
-      const baseBranch = baseSelection === undefined ? record.baseBranch : baseSelection.baseBranch;
-      const key = JSON.stringify([record.workspaceId, record.worktreeId, record.absolutePath, baseBranch]);
+      const scope = baseSelection?.scope ?? 'branch';
+      const baseBranch = scope === 'uncommitted'
+        ? undefined
+        : baseSelection === undefined ? record.baseBranch : baseSelection.baseBranch;
+      const key = JSON.stringify([record.workspaceId, record.worktreeId, record.absolutePath, scope, baseBranch]);
       if (inFlight?.key === key && inFlight.isCurrent()) return inFlight.promise;
+      let opened = false;
       const active = () => !disposed && isCurrent();
+      const syncActive = () => !disposed && (options.syncAuthority ? options.syncAuthority() : isCurrent());
       const report = nativeDiffReporter(options.onDiagnostic);
       const controller = new AbortController();
       pending.add(controller);
-      const timer = setInterval(() => { if (!active()) controller.abort(); }, 100);
+      const timer = setInterval(() => { if (!(opened ? syncActive() : active())) controller.abort(); }, 100);
       controller.signal.addEventListener('abort', () => clearInterval(timer), { once: true });
       const run = async (): Promise<NativeChangesResult> => {
         if (!active()) return 'stale';
@@ -169,18 +177,20 @@ export function createNativeChangesNavigation(options: {
           try {
             const sidebar = options.sidebar();
             if (!sidebar?.accepts(address)) return 'unavailable';
+            opened = true;
             sidebar.open(address);
             if (options.syncBase) {
               const sameTarget = () => {
                 const screen = options.screen();
-                return active() && screen.sessionId === target && screen.mountedSessionId === target &&
+                return syncActive() && screen.sessionId === target && screen.mountedSessionId === target &&
                   screen.ready && screen.cwd === after.cwd;
               };
-              try { await options.syncBase(record, target, address, sameTarget, controller.signal, baseBranch); }
+              try { await options.syncBase(record, target, address, sameTarget, controller.signal, baseBranch, scope); }
               catch { /* Optional Forge compatibility bridge must not break native navigation. */ }
             }
             return 'opened';
           } catch (error) {
+            opened = false;
             if (!(error instanceof Error) || error.message !== 'sidebarRight: no session surface is mounted') return 'unavailable';
             const result = await pauseForMount();
             if (result) return result;

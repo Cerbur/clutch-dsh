@@ -8,6 +8,10 @@ import { useEffect, useLayoutEffect, useState } from 'react';
 import { registerViewModeSetter } from '../view/view-mode-dispatch.js';
 import { SidebarViewSwitch } from '../view/SidebarViewSwitch.js';
 import type { MountWorkspaceSidebar, WorkspaceSeat } from '../view/sidebar-workspace-slot.js';
+import {
+  WorktreeSectionDialogs,
+  type WorktreeSectionDialogsProps,
+} from '../dashboard/WorktreeSessionSection.js';
 
 export type WorktreeOverlayProps = WorktreeSurfaceProps &
   PropsRenderSlots<'clutch.worktree.directoryFlow'> &
@@ -15,6 +19,7 @@ export type WorktreeOverlayProps = WorktreeSurfaceProps &
     readonly mountWorkspaceSidebar: MountWorkspaceSidebar;
     readonly useWorkspaceDirectoryFlow: SnapshotSelectorHook<WorkspaceDirectoryFlowState>;
     readonly cancelDirectoryFlow: () => void;
+    readonly sectionDialogs?: Omit<WorktreeSectionDialogsProps, 't'>;
   };
 
 /** Keep view state and center overlays alive while the workspace slot changes occupants. */
@@ -23,7 +28,7 @@ export function WorktreeOverlay(props: WorktreeOverlayProps) {
   const mode = props.useStore((state) => state.viewMode);
   const directoryFlow = props.useWorkspaceDirectoryFlow((state) => state);
   const active = mode === 'worktree' && props.available && props.manager !== undefined;
-  // Entry points outside this overlay (Session popover, tools) share one setter.
+  // Entry points outside this overlay (Session panel section, tools) share one setter.
   useEffect(() => {
     registerViewModeSetter(props.actions.setViewMode);
     return () => { registerViewModeSetter(undefined); };
@@ -46,6 +51,7 @@ export function WorktreeOverlay(props: WorktreeOverlayProps) {
       <WorktreeSurface {...props} sidebarSeat={sidebarSeat}
         createWorkspace={directoryFlow.available ? props.createWorkspace : undefined} />
       {active && props.renderSlot('clutch.worktree.directoryFlow', directoryFlow.owner)}
+      {props.sectionDialogs && <WorktreeSectionDialogs {...props.sectionDialogs} t={props.t} />}
     </>
   );
 }

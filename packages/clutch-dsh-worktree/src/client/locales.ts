@@ -1,9 +1,12 @@
 export const WORKTREE_NS = 'worktree' as const;
 
 export const zh = {
+  'settings.sessionPanel': '显示 Worktree 面板信息',
+  'settings.sessionPanelHint': '在会话面板中显示 Worktree 分栏。关闭后暂停该分栏的读取与监听，Dashboard 仍可使用。',
   'attribution.label': 'from {plugin}',
   'attribution.before': '组件来自插件 ',
   'attribution.after': '，欢迎提 issue or star，你的鼓励和批评对我们都很重要。',
+  'section.title': 'Worktree',
   'popover.title': 'Worktree 面板',
   'popover.loading': '正在刷新…',
   'popover.failed': '无法读取当前会话的 Worktree，请重试。',
@@ -52,8 +55,6 @@ export const zh = {
   'tools.runtimeReadFailed': '无法读取 Agent 工具的运行状态。重试以检查当前状态。',
   'tools.loading': '正在加载工具设置…',
   "settings.general": "通用",
-  "settings.panelAutoOpen": "自动展开 Worktree 面板",
-  "settings.panelAutoOpenHint": "开启后，每个 Session 默认展开标题栏的 Worktree 面板；关闭后默认收起，仍可点击标题栏的分支按钮手动展开。",
   "tools.command": "Worktree 工具",
   "tools.commandHint": "开启后可输入 /cluworktree，为当前会话启用下方选中的能力。关闭后不提供该指令。",
   "tools.auto": "自动注入 Worktree 工具",
@@ -529,9 +530,12 @@ export const zh = {
 export type WorktreeLocaleKey = keyof typeof zh;
 
 export const en = {
+  'settings.sessionPanel': 'Show Worktree panel information',
+  'settings.sessionPanelHint': 'Show the Worktree section in the Session panel. Turning it off pauses section reads and watches; Dashboard stays available.',
   'attribution.label': 'from {plugin}',
   'attribution.before': 'This component comes from the ',
   'attribution.after': ' plugin. Feel free to open an issue or leave a star—your encouragement and feedback mean a lot to us.',
+  'section.title': 'Worktree',
   'popover.title': 'Worktree panel',
   'popover.loading': 'Refreshing…',
   'popover.failed': 'Unable to read this Session’s Worktree. Retry to refresh.',
@@ -580,8 +584,6 @@ export const en = {
   'tools.runtimeReadFailed': 'Unable to read the Agent tool status. Retry to check the current status.',
   'tools.loading': 'Loading tool settings…',
   "settings.general": "General",
-  "settings.panelAutoOpen": "Open the Worktree panel automatically",
-  "settings.panelAutoOpenHint": "On, each Session opens the header Worktree panel by default. Off, Sessions start collapsed and the header branch button still opens it on demand.",
   "tools.command": "Worktree tools",
   "tools.commandHint": "Enable /cluworktree to activate the selected capabilities in the current conversation. Turning this off removes the command.",
   "tools.auto": "Automatically inject Worktree tools",

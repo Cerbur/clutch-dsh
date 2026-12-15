@@ -38,6 +38,44 @@ node --test test/create-recovery.test.mjs test/archive-recovery.test.mjs test/cl
 不要对真实 profile/sidecar 或残留业务 checkout 注入故障，也不要为测试重启正在使用的 Host。
 全部下述 workspace/package 门禁仍须执行；本回归不修改 agent tool schema 或其人类决策规则。
 
+## 官方会话面板迁移核验（2026-12-14）
+
+使用 `dsh-doc`（本机 DSH checkout 的 `packages/preset/agent-preset/skills/dsh-doc/SKILL.md`）
+定位安装文档，并通过 `/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness`
+的 Electron ASAR-aware runtime 及本地 `dsh-v0.3.0-rc.1` 只读源码核验 `@deepseek-ai/dsh`、
+`@deepseek-ai/dsh-client-ui-session-panel` 与 `@deepseek-ai/dsh-experimental-client-ui-forge`（均为 `0.3.0-rc.1`）。
+Desktop build commit 为 `644b8bfaad077cfdef8e12e9a99185faddc444bc`；当前环境未提供 DSH
+runtime inspection，未证明正在运行的 Host 使用哪个 profile。核验来源为安装包的 `README.md`、
+`src/client/slots.ts`、`src/client/SessionPanel.tsx`、`src/client/SessionPanel.module.css`、
+`packages/experimental/client-ui-forge/src/client/changes-store.ts` 及公开 `lib/types/client/index.d.ts`。
+自定义 section 使用稳定 id、order、本地化 `label` thunk（由 `resolveSlotLabel` 解析，而非裸键名）；
+标题 actions 以分栏 id 为 key 并显式声明 `locale: WORKTREE_NS` 与共享 `sectionResources`，左侧紧邻 `Worktree` 标题放置无边框刷新按钮（按 `<section>` DOM 实例同步忙/失败状态，展开可见、折叠/拖拽隐藏，悬停不受右侧多栏拖拽手柄遮挡），尾部展示无衬线 `PluginAttribution`（`from @cerbur/clutch-dsh-worktree`，多可移动分栏悬停时由官方拖拽手柄覆盖，静态和 Tab 聚焦仍可见）。
+公开 owner props 为 `presentation` 与 `dismissOverlay()`。折叠仅设置正文 `hidden`，不卸载；
+退出动画期间仍保留分栏。Client 通过官方状态标记暂停其活动生命周期。
+因官方「环境」分栏已展示当前 Worktree，本分栏不再重复单独的 Worktree 名称行，按以下顺序展示带官方 16px 图标的行：
+受管理 Worktree 为 `worktree → baseline`（末尾 `[data-row-part="trailing"]` 常驻可见无边框编辑基线按钮，不再放入悬停才显示的 `[data-row-part="menu"]`）、
+领先/落后、已提交变更、未提交变更；Local/Main 展示未提交变更行（共用标题栏刷新按钮）。
+同时修复 `scripts/build-client.mjs` 热重载时已注入 `<style data-plugin-css>` 未原地更新文本的问题，避免重建后保留旧样式。
+点击「已提交变更」以 `branch` scope 打开原生 Diff 并同步已保存基线；点击「未提交变更」以官方 Forge 的 `uncommitted` scope（与 `HEAD` 比较、重置外部 `head` 为 `null`）打开右侧原生 Diff，且在停靠面板因打开右侧栏收起后仍完成 scope/base 同步；原生不可用或次级 Chat 视图时回退 Dashboard「Git 与变更」。
+基线编辑与同步基线弹窗托管在根 `WorktreeOverlay`（`shell.overlay`）并在打开时调用 `dismissOverlay()`，
+`PluginAttribution` 卡片在打开期间阻止冒泡阶段的 `pointerdown` 传播至 `document`，避免窄屏浮层被官方监听器意外关闭。
+新增 session-panel 的 Client manifest 注入与 type-only peer/dev dependency，最低版本仍为 rc.1。
+
+此迁移覆盖原紧凑浮窗交互，替代历史计划中的独立开关、定位和 Session 展开偏好。
+回归入口为 `test/client-session-section.test.mjs`（含真实 `@deepseek-ai/dsh-client-ui-session-panel`
+渲染集成用例）、`test/native-forge-base.test.mjs`、`test/native-changes-navigation.test.mjs`、
+`test/client-composition.test.mjs`、`test/client-plugin-attribution.test.mjs`
+以及既有 Git overview / notification / scoped refresh 测试。真实宽屏停靠、窄屏浮层、排序、主题、
+Session 切换和 Dashboard/Diff GUI 联调需要加载此 feature 构建的独立 DSH 实例；仅单元测试与 JSDOM 集成测试不代表 GUI 验收。
+
+本次验证执行 package 约定的全部检查命令：
+`check:workspace`、`check:patches`、本包 lint、typecheck、build、test 与 package 目录的
+`node --test test/readme-parity.test.mjs` 均通过。全量为
+1797 项中 1750 通过、0 失败、47 跳过。跳过项为已有的可选 DSH 源码与外部 pi-ai adapter
+接缝，未设置 `DSH_NATIVE_SOURCE` / `DSH_SCHEMA_ADAPTER_ANCHOR`，没有修改其门禁。
+本次未启动或修改用户 DSH profile，未修改 DSH 源码，未进行 GUI 联调，也未生成新截图；宽屏停靠、窄屏浮层、
+真实分栏折叠/拖拽排序、主题、Session 切换及 Dashboard/Diff 的实际视觉与焦点交互仍需实机验收。
+
 ## 1. 环境前置要求
 
 最低支持及验证基线均为 [dsh-v0.3.0-rc.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.1)
@@ -658,11 +696,11 @@ DSH_NATIVE_SOURCE=/path/to/deepseek-harness node --test test/native-session-flow
 验证原 header 与权限不变、原生目录事件先发布、取消不改目录。未设置 DSH_NATIVE_SOURCE
 时仅该真实 graph 用例跳过，主要契约回归仍执行。历史 preset smoke 继续只验证 legacy Session。
 
-Popover Git 事件刷新新增 startGitWatch/watchGitChanges/stopGitWatch RPC，更新后需重新加载
+Session 分栏 Git 事件刷新新增 startGitWatch/watchGitChanges/stopGitWatch RPC，更新后需重新加载
 Host 插件并刷新 Client。只刷新 Client 时旧 Host 不支持监听，仍每 60 秒读取兜底。
 Host 使用 Node 文件监听；无事件支持的文件系统依赖兜底。事件等待每 5 秒结束以满足
 Desktop drain，不代表每 5 秒执行 Git。可运行 node --test test/git-change-watch.test.mjs
-和 test/client-worktree-popover.test.mjs 验证事件与关闭生命周期。
+和 test/client-session-section.test.mjs 验证事件与关闭生命周期。
 
 2026-11-14 在 macOS / Node v26.3.1 排查首次文件事件偶发丢失：原生监听测试
 4 路并发运行 20 次有 7 次漏收首次创建；去掉插件，仅连续注册多个 fs.watch 后立即写入，

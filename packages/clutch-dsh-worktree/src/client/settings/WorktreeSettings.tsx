@@ -7,17 +7,21 @@ import styles from './settings.css';
 import { ToolSettings } from './ToolSettings.js';
 import type { WorktreeToolSettingsManager } from '../../contract/tool-settings.js';
 import { PluginAttribution } from '../PluginAttribution.js';
-import { readPopoverAutoOpen, setPopoverAutoOpen, subscribePopoverAutoOpen } from '../dashboard/popover-preference.js';
+import type { SessionPanelPreference } from '../dashboard/session-panel-preference.js';
 
 export function WorktreeSettings({
   t,
   close,
   manager,
+  panelPreference,
 }: {
   readonly t: WorktreeTranslate;
   readonly close: () => void;
   readonly manager?: WorktreeToolSettingsManager;
+  readonly panelPreference?: SessionPanelPreference;
 }) {
+  const panelVisible = useSyncExternalStore(panelPreference?.subscribe ?? (() => () => {}),
+    panelPreference?.getSnapshot ?? (() => true));
   const entries = useSyncExternalStore(
     worktreeDiagnostics.subscribe,
     worktreeDiagnostics.getSnapshot,
@@ -69,7 +73,16 @@ export function WorktreeSettings({
       >
         {tab === 'general' ? (
           <>
-            <PanelAutoOpen t={t} />
+            {panelPreference && <section className={styles.toolSettings} data-worktree-panel-settings>
+              <div className={styles.toolHeader}>
+                <div>
+                  <div className={styles.toolTitle}><h3>{t('settings.sessionPanel')}</h3></div>
+                  <p>{t('settings.sessionPanelHint')}</p>
+                </div>
+                <Switch label={t('settings.sessionPanel')} checked={panelVisible}
+                  onChange={panelPreference.setVisible} />
+              </div>
+            </section>}
             <ToolSettings manager={manager} scope={{ kind: 'general' }} t={t} />
           </>
         ) : (
@@ -164,30 +177,6 @@ export function WorktreeSettings({
             </div>
           </>
         )}
-      </div>
-    </section>
-  );
-}
-
-/** Session-header panel preference; browser-local like the per-Session markers. */
-function PanelAutoOpen({ t }: { readonly t: WorktreeTranslate }) {
-  const autoOpen = useSyncExternalStore(
-    subscribePopoverAutoOpen,
-    readPopoverAutoOpen,
-    readPopoverAutoOpen,
-  );
-  return (
-    <section className={styles.toolSettings} data-worktree-panel-preference>
-      <div className={styles.toolHeader}>
-        <div>
-          <h3>{t('settings.panelAutoOpen')}</h3>
-          <p>{t('settings.panelAutoOpenHint')}</p>
-        </div>
-        <Switch
-          label={t('settings.panelAutoOpen')}
-          checked={autoOpen}
-          onChange={(open) => setPopoverAutoOpen(open)}
-        />
       </div>
     </section>
   );

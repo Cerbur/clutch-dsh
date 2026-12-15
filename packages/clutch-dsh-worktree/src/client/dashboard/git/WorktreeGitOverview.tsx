@@ -14,6 +14,8 @@ import styles from '../dashboard.css';
 export interface WorktreeGitOverviewInput {
   /** Suspend reads while preserving the last snapshot during the exit animation. */
   readonly enabled?: boolean;
+  /** Event-driven failure callback for a consumer with its own notification context. */
+  readonly onError?: (cause: unknown, retired: boolean) => void;
   /** Read Local's live files directly, without baseline/history requests. */
   readonly workingTreeOnly?: boolean;
   readonly refreshKey?: number;
@@ -55,13 +57,15 @@ export function useWorktreeGitOverview(
   const [snapshot, setSnapshot] = useState<{ identity: string; key: string; state: WorktreeGitOverviewState }>({ identity, key, state: { status: 'unavailable' } });
   const state = snapshot.state;
   const setState = (state: WorktreeGitOverviewState) => setSnapshot({ identity, key, state });
+  const canRead = input.manager !== undefined &&
+    (input.workingTreeOnly === true || (!isMainWorktreeId(input.worktreeId) && readable));
   useEffect(() => {
     if (input.enabled === false) return;
-    if (input.manager === undefined || (!input.workingTreeOnly && (isMainWorktreeId(input.worktreeId) || !readable))) {
+    if (!canRead) {
       setState({ status: 'unavailable' });
       return;
     }
-    const manager = input.manager;
+    const manager = input.manager!;
     let active = true;
     setSnapshot((previous) => previous.identity === identity && previous.state.status === 'ready'
       ? { identity, key, state: { ...previous.state, refreshing: true } }
@@ -72,7 +76,7 @@ export function useWorktreeGitOverview(
       }).then((result) => {
         if (active) setState({ status: 'ready', history: { commits: [], truncated: false },
           committedFiles: [], workingTreeFiles: result.files });
-      }).catch(() => { if (active) setState({ status: 'error' }); });
+      }).catch((cause) => { input.onError?.(cause, !active); if (active) setState({ status: 'error' }); });
       return () => { active = false; };
     }
     void manager.listWorktreeCommits({
@@ -106,15 +110,24 @@ export function useWorktreeGitOverview(
         ]);
         if (active) setState({ status: 'ready', history, committedFiles, workingTreeFiles });
       })
-      .catch(() => {
+      .catch((cause) => {
+        input.onError?.(cause, !active);
         if (active) setState({ status: 'error' });
       });
     return () => {
       active = false;
     };
-  }, [input.enabled, baselineBranch, readable, input.manager, input.workspaceId, input.worktreeId, input.refreshKey, input.workingTreeOnly]);
-  if (snapshot.identity !== identity) return { status: 'loading' };
-  if (snapshot.key !== key && state.status === 'ready') return { ...state, refreshing: true };
+  }, [input.enabled, baselineBranch, canRead, readable, input.manager, input.workspaceId, input.worktreeId, input.refreshKey, input.workingTreeOnly]);
+  if (input.enabled === false) {
+    if (snapshot.identity !== identity) return { status: 'unavailable' };
+    if (state.status === 'ready' && state.refreshing) return { ...state, refreshing: false };
+    return state.status === 'loading' ? { status: 'unavailable' } : state;
+  }
+  if (snapshot.identity !== identity) return canRead ? { status: 'loading' } : { status: 'unavailable' };
+  if (snapshot.key !== key) {
+    if (state.status === 'ready') return { ...state, refreshing: true };
+    if (canRead) return { status: 'loading' };
+  }
   return state;
 }
 

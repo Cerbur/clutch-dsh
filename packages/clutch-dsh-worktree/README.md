@@ -113,10 +113,14 @@ changes** to include current edits. Enable **Multi-select commits** to review se
 together. Main can show its history without a comparison branch by selecting **None**.
 Refresh to see later edits; the Dashboard is read-only.
 
-The Session header's **Worktree panel** keeps a compact change summary beside the conversation.
-An open summary stays visible when resizing the window with the right sidebar collapsed.
-Opening the fullscreen sidebar hides the summary until the sidebar finishes sliding out.
-Use its refresh button or open the full Dashboard for more detail.
+Open DSH’s **Session panel** from the Session header and use its **Worktree** section for
+a compact summary of the baseline, ahead/behind counts, and committed or uncommitted changes.
+Refresh, edit the baseline, sync with it, or open Dashboard, Git & Changes, or native Diff from
+the section. DSH controls docking, overlays, section collapse and ordering. The existing Dashboard
+shortcut remains available.
+
+To hide this section, turn off **Settings → Worktree → General → Show Worktree panel information**.
+It is on by default and remembered in this browser. Dashboard remains available.
 
 **Open native local changes** checks for a Session in the target directory first. If only another
 Session matches, the Dashboard switches to it; click again once it loads. If none matches,
@@ -190,7 +194,7 @@ a different Worktree name, and inspect the retained files separately. Error hist
 
 | Component | Requirement |
 | --- | --- |
-| DSH Host, Client, and workspace path utility | `>=0.3.0-rc.1`, with Session Store and Session Status |
+| DSH Host, Client, and workspace path utility | `>=0.3.0-rc.1`, with Session Store, Session Status and the official Session panel |
 | Git | `>=2.20.0`, available on `PATH`; creation needs a repository with an initial commit |
 | Node.js | `^24.22.3 \|\| >=26.13.1` |
 | Filesystem | Local Windows or macOS paths; network or special filesystems may not be supported |
