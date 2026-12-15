@@ -1,5 +1,33 @@
 # @cerbur/clutch-dsh-worktree Release Log
 
+## 0.1.47 — 2026-12-16
+
+### 中文
+
+#### 优化
+
+- Worktree 信息迁入 DSH 官方 Session 面板，由 DSH 统一管理停靠、浮层、分区折叠与排序，保留基线、变更和 Dashboard 入口，原自动打开与逐会话显隐偏好不再生效。
+- 通用设置新增默认开启的“显示 Worktree 面板信息”开关，记住当前浏览器的选择，关闭后仍可使用 Dashboard。
+
+#### 修复
+
+- 创建中断且无法自动恢复时，可确认“保留文件与分支并取消创建”，先备份插件索引再取消该次未决请求，保留目录、分支和原生会话，解除其对后续 Workspace 操作的阻塞。
+- 未决创建恢复保留最初失败的原因与诊断信息，便于排查创建中断。
+- 客户端重新加载时同步更新已注入的插件样式，避免继续使用旧样式。
+
+### English
+
+#### Improved
+
+- Worktree information now appears in DSH’s official Session panel, with docking, overlays, section collapse and ordering managed by DSH and baseline, changes and Dashboard actions retained; the former auto-open and per-Session visibility preferences no longer apply.
+- General settings now include “Show Worktree panel information”, enabled by default and remembered in the current browser, with Dashboard still available when the section is hidden.
+
+#### Fixed
+
+- When an interrupted creation cannot recover automatically, confirm “Keep files and branch and cancel creation” to back up the plugin index and cancel that pending request, retaining the directory, branch and native Sessions so later Workspace operations can proceed.
+- Pending-create recovery preserves the original failure cause and diagnostic details to help investigate interrupted creation.
+- Client reloads update injected plugin styles so the interface no longer keeps stale styles.
+
 ## 0.1.46 — 2026-12-14
 
 ### 中文
