@@ -393,6 +393,7 @@ export function apply(ctx: Context): void {
   void contextProjection.refresh();
   const viewStore = createWorktreeViewStore();
   const panelPreference = createSessionPanelPreference(createSnapshotStore);
+  const expandState = createWorktreeExpandStateStore(createSnapshotStore);
   slots.inject('settings.section', () =>
     slots.register({
       name: 'settings.section',
@@ -400,10 +401,9 @@ export function apply(ctx: Context): void {
       order: 36,
       locale: WORKTREE_NS,
       label: () => ctx.locale.bind(WORKTREE_NS)('settings.title'),
-    }, (props) => createElement(WorktreeSettings, { ...props, manager, panelPreference })),
+    }, (props) => createElement(WorktreeSettings, { ...props, manager, panelPreference, expandState })),
   );
   ctx.effect(() => () => worktreeNotifications.dispose(), 'clutch-dsh-worktree: diagnostics cleanup');
-  const expandState = createWorktreeExpandStateStore(createSnapshotStore);
   const sessionOrder = createWorktreeSessionOrderStore(createSnapshotStore);
   ctx.effect(() => () => sessionOrder.dispose(), 'clutch-dsh-worktree: Session order cleanup');
 

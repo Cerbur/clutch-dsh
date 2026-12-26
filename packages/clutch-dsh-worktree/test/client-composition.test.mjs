@@ -1461,16 +1461,25 @@ test('Client fiber disposal aborts an in-flight Worktree Connection call', async
 test('injects a separate structural expand-state store alongside view mode', async () => {
   const fixture = await loadClientEntry();
   const overlay = fixture.registrationsBySlot.get('shell.overlay');
+  const settings = fixture.registrationsBySlot.get('settings.section');
   const injected = overlay.options.inject();
+  const settingsExpandState = settings.component({}).props.expandState;
   const viewStore = overlay.options.store.create();
 
   assert.equal(typeof injected.expandState.getSnapshot, 'function');
   assert.equal(typeof injected.expandState.subscribe, 'function');
   assert.equal(typeof injected.expandState.actions.toggleWorkspace, 'function');
   assert.equal(typeof injected.expandState.actions.openWorkspaceExclusive, 'function');
+  assert.equal(typeof injected.expandState.actions.setAllowMultipleWorkspaces, 'function');
   assert.equal(typeof injected.expandState.actions.toggleMain, 'function');
   assert.equal(typeof injected.expandState.actions.toggleWorktree, 'function');
   assert.equal(typeof injected.expandState.actions.retain, 'function');
+  assert.strictEqual(settingsExpandState, injected.expandState);
+  assert.equal(injected.expandState.getSnapshot().allowMultipleWorkspaces, undefined);
+  settingsExpandState.actions.setAllowMultipleWorkspaces(true);
+  assert.equal(injected.expandState.getSnapshot().allowMultipleWorkspaces, true);
+  settingsExpandState.actions.setAllowMultipleWorkspaces(false);
+  assert.equal(injected.expandState.getSnapshot().allowMultipleWorkspaces, undefined);
   assert.notEqual(injected.expandState, viewStore);
 
   for (const dispose of fixture.disposers.reverse()) dispose();

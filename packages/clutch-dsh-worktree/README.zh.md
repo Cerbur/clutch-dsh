@@ -75,6 +75,9 @@ dsh plugin --profile web add /absolute/path/to/clutch-dsh/packages/clutch-dsh-wo
 铃铛打开跨 Workspace 的**活跃会话**列表，包括运行中的任务、等待交互和完成后未读的会话，
 点击即可跳转。分组超过五个会话时使用**展开更多**；**全部折叠**会保留当前会话所在分组展开。
 
+默认情况下，同一时间只展开一个 Workspace。如需同时保持多个 Workspace 展开，开启**设置 → Worktree → 通用 → 允许同时展开多个 Workspace**。
+该开关默认关闭，并在当前浏览器中记忆。
+
 ### 创建或导入 Worktree
 
 1. 打开 Local/Main 或 Worktree 菜单，选择**创建 Worktree**。

@@ -80,6 +80,10 @@ The bell opens **Active sessions** across Workspaces: running tasks, pending int
 and unread completions. Select an entry to open it. Use **Expand more** in a group to see
 more than five Sessions, or **Collapse All** to focus on the current Session's group.
 
+By default, only one Workspace stays expanded at a time. To keep multiple Workspaces expanded
+together, turn on **Settings → Worktree → General → Allow expanding multiple Workspaces**.
+It is off by default and remembered in this browser.
+
 ### Create or import a Worktree
 
 1. Open the Local/Main or Worktree menu and choose **Create Worktree**.

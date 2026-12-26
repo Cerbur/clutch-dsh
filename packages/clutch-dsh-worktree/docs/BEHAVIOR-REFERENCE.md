@@ -69,9 +69,32 @@ and rotating disclosure triangles match native DSH and align with its Workspace 
 The Worktree heading follows the native Workspace heading's typography. The toolbar and
 activity filter share the list rows' horizontal inset, with a small gap below the filter divider.
 Workspace and Worktree rows use compact icon-to-name spacing and nested indentation.
-Only one Workspace is expanded at a time, and it owns the Local/Main, Worktree, and Session
+By default, only one Workspace is expanded at a time, and it owns the Local/Main, Worktree, and Session
 tree so the sidebar stays focused. Selecting another Workspace collapses the previous one;
-selecting the open Workspace collapses its tree. A collapsed Workspace row carries one
+selecting the open Workspace collapses its tree. To keep multiple Workspaces expanded at once,
+turn on **Settings → Worktree → General → Allow expanding multiple Workspaces** (off by default,
+persisted in this browser alongside expansion state under `clutch-dsh-worktree.expand-state`, never
+written to DSH or the plugin sidecar).
+
+- **When enabled**: manually expanding a collapsed Workspace keeps other expanded Workspaces open,
+  and each Workspace can still be collapsed individually (collapsing a Workspace clears only that
+  Workspace's transient five-row Session overflow state). Selecting a Session or switching between
+  Workspaces keeps manually expanded Workspaces open; navigating to a Session inside a collapsed
+  Workspace temporarily reveals that Workspace and its Session path without collapsing other open
+  Workspaces or modifying persisted collapse records, and manually collapsing it suppresses the
+  temporary reveal for that Session. Page reload and targeted list refreshes preserve the saved
+  multi-expand preference and expanded Workspaces. **Collapse All** still collapses unrelated
+  Workspaces and Worktrees while keeping the current Session's Workspace and Worktree open, without
+  turning off the preference.
+- **When turned back off (recovery to single-Workspace mode)**: the sidebar immediately returns to
+  expanding at most one Workspace and persists that single choice once the Workspace list is ready:
+  it keeps the current Session's Workspace if its reveal is active (not manually collapsed),
+  otherwise keeps the first currently expanded Workspace in list order, or leaves all Workspaces
+  collapsed when none are expanded. Transient five-row overflow state on the collapsed Workspaces
+  is cleared. If browser storage is unavailable, the setting falls back to in-memory behavior
+  without failing or modifying DSH or sidecar data.
+
+A collapsed Workspace row carries one
 aggregated status indicator at its action edge: the native running spinner while a Session is
 running, a yellow dot while waiting for approval or another interaction, and a green dot for
 an unread completion, so another Workspace can pull attention without opening it.
@@ -964,7 +987,7 @@ made native-owned by this integration.
   recovery-needed states remain visible and retryable.
 - Worktree health is shown by tinting the branch icon: ready uses the success (green) color, branch drift uses the warning color, and repair/recovery-needed uses the error color. The localized health label remains available to assistive technology even when hover replaces the icon with the disclosure control.
 - Newly created or imported Worktrees are inserted at the head of their Workspace's Worktree list; existing Worktree order is preserved and Main remains fixed first.
-- Persist the open Workspace plus Main and Worktree expansion choices in browser-local storage; the five-row Session overflow state remains transient and resets after refresh or parent collapse. **Collapse All** collapses unrelated nodes while keeping the current Session's Workspace and Worktree expanded.
+- Persist the open Workspace plus Main and Worktree expansion choices in browser-local storage; the five-row Session overflow state remains transient and resets after refresh or parent collapse. Turning on **Settings → Worktree → General → Allow expanding multiple Workspaces** persists multi-Workspace expansion in the same browser-local store, keeping other expanded Workspaces open across manual toggles, Session navigation, and refreshes until turned back off. **Collapse All** collapses unrelated nodes while keeping the current Session's Workspace and Worktree expanded.
 - The activity range is a presentation filter over native Session facts. It hides rows only: it never archives, unbinds, or deletes anything, and it adds no Git or Host read. A hidden Workspace or Worktree remains in the plugin index with its Sessions and bindings intact.
 - Range counts and range boundaries are recomputed at most once a minute while the panel is open, so a Session can remain listed for up to a minute after it leaves a rolling window.
 - When the current Session is outside the visible tree, the matching row is highlighted and temporarily revealed; positioning keeps the navigation scroll unchanged when the row is already visible and moves only enough to expose it otherwise. This does not change persisted expansion choices.

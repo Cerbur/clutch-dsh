@@ -750,12 +750,19 @@ and runtime cycles inside the new implementation directories.
 
 ### Browser-local expansion state
 
-The Client persists the open Workspace plus Main and Worktree expansion exceptions under
-clutch-dsh-worktree.expand-state in browser-local storage. Only one Workspace is open at a
+The Client persists the open Workspace, the optional `allowMultipleWorkspaces` mode switch, plus Main and Worktree expansion exceptions under
+clutch-dsh-worktree.expand-state in browser-local storage. By default (`allowMultipleWorkspaces`
+omitted/false), only one Workspace is open at a
 time: openWorkspaceExclusive removes the selected ID and collapses every other known Workspace,
 so one Workspace owns the tree body and the sidebar stays focused. Missing Main or Worktree IDs
 are expanded by default. The first uncollapsed Workspace is the open one when no current-Session
-reveal applies.
+reveal applies. When **Settings → Worktree → General → Allow expanding multiple Workspaces**
+sets `allowMultipleWorkspaces: true` on the same entry-shared store, toggling a Workspace updates
+only that Workspace without collapsing others, and current-Session reveal temporarily expands a
+collapsed Workspace without mutating persisted collapse records or closing other open Workspaces.
+Turning the switch back off converges deterministically to the current Session's revealed
+Workspace when active, otherwise the first expanded Workspace in list order (or all collapsed
+when none are open), clearing transient five-row overflow state on newly collapsed Workspaces.
 The five-row Session overflow control remains transient,
 and parent collapse clears its affected temporary group state. The header's Collapse All
 action targets every Workspace, Main group, and Worktree except the Workspace and Worktree

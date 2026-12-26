@@ -8,20 +8,30 @@ import { ToolSettings } from './ToolSettings.js';
 import type { WorktreeToolSettingsManager } from '../../contract/tool-settings.js';
 import { PluginAttribution } from '../PluginAttribution.js';
 import type { SessionPanelPreference } from '../dashboard/session-panel-preference.js';
+import type { WorktreeExpandStateStore } from '../view/worktree-expand-state.js';
+
+const noopSubscribe = () => () => {};
 
 export function WorktreeSettings({
   t,
   close,
   manager,
   panelPreference,
+  expandState,
 }: {
   readonly t: WorktreeTranslate;
   readonly close: () => void;
   readonly manager?: WorktreeToolSettingsManager;
   readonly panelPreference?: SessionPanelPreference;
+  readonly expandState?: WorktreeExpandStateStore;
 }) {
-  const panelVisible = useSyncExternalStore(panelPreference?.subscribe ?? (() => () => {}),
+  const panelVisible = useSyncExternalStore(panelPreference?.subscribe ?? noopSubscribe,
     panelPreference?.getSnapshot ?? (() => true));
+  const allowMultipleWorkspaces = useSyncExternalStore(
+    expandState?.subscribe ?? noopSubscribe,
+    () => expandState?.getSnapshot().allowMultipleWorkspaces === true,
+    () => expandState?.getSnapshot().allowMultipleWorkspaces === true,
+  );
   const entries = useSyncExternalStore(
     worktreeDiagnostics.subscribe,
     worktreeDiagnostics.getSnapshot,
@@ -81,6 +91,16 @@ export function WorktreeSettings({
                 </div>
                 <Switch label={t('settings.sessionPanel')} checked={panelVisible}
                   onChange={panelPreference.setVisible} />
+              </div>
+            </section>}
+            {expandState && <section className={styles.toolSettings} data-worktree-expand-settings>
+              <div className={styles.toolHeader}>
+                <div>
+                  <div className={styles.toolTitle}><h3>{t('settings.multiWorkspaceExpand')}</h3></div>
+                  <p>{t('settings.multiWorkspaceExpandHint')}</p>
+                </div>
+                <Switch label={t('settings.multiWorkspaceExpand')} checked={allowMultipleWorkspaces}
+                  onChange={expandState.actions.setAllowMultipleWorkspaces} />
               </div>
             </section>}
             <ToolSettings manager={manager} scope={{ kind: 'general' }} t={t} />

@@ -777,9 +777,11 @@ Client 在准入前登记变更 ticket。仅当有 ready 基础投影、读取�
 （`clutch-dsh-worktree.session-order`）都是 browser-local preference，并且都只在可确认的
 完整读取之上做破坏性收敛：
 
-- Workspace 树同一时间只展开一个 Workspace。`openWorkspaceExclusive` 在同一个
+- 默认情况下 Workspace 树同一时间只展开一个 Workspace。`openWorkspaceExclusive` 在同一个
   draft 中清除目标 ID 并折叠其余已知 Workspace；当前 Session 的临时 reveal 优先于持久选择，
-  随后由 layout effect 收敛到同一个打开的 Workspace，避免导航瞬间出现两个打开的分组；
+  随后由 layout effect 收敛到同一个打开的 Workspace，避免导航瞬间出现两个打开的分组。通用设置
+  提供同一存储内的 `allowMultipleWorkspaces` 开关（默认关闭）；开启后允许同时展开多个 Workspace，
+  切回关闭时按“当前未抑制的 Session 所属 Workspace 优先，其次首个已展开 Workspace”确定性收敛；
 - DSH 的 Session/Workspace 列表带单调的 `pending → ready` 到达相位；相位未 ready 时列表为空
   表示“尚未到达”，不表示“不存在”，此时不得据此推导 account 顺序或清理记录；
 - 只有 `readState.status === 'ready'`、Workspace 列表已确认且每个 Workspace 的 projection 都已

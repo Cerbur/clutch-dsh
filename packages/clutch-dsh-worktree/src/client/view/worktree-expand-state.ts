@@ -6,11 +6,13 @@ import type {
 /** Browser-local storage identity; never sent to DSH or the plugin sidecar. */
 export const WORKTREE_EXPAND_STATE_STORAGE_KEY = 'clutch-dsh-worktree.expand-state';
 
-/** Persisted structural exceptions; absent IDs are expanded, with at most one Workspace open. */
+/** Persisted structural exceptions and workspace expansion mode; absent IDs are expanded. */
 export interface WorktreeExpandState {
   collapsedWorkspaceIds: Record<string, true>;
   collapsedMainWorkspaceIds: Record<string, true>;
   collapsedWorktreeIds: Record<string, true>;
+  /** Allow keeping multiple Workspaces expanded at once; omitted defaults to single-Workspace mode. */
+  allowMultipleWorkspaces?: true;
 }
 
 /** The browser-facing mutation set for the expand-state store. */
@@ -18,6 +20,8 @@ export interface WorktreeExpandStateActions {
   toggleWorkspace: (workspaceId: string) => void;
   /** Open one Workspace and collapse every other known Workspace. */
   openWorkspaceExclusive: (workspaceId: string, workspaceIds: readonly string[]) => void;
+  /** Toggle whether multiple Workspaces may stay expanded simultaneously. */
+  setAllowMultipleWorkspaces: (allow: boolean) => void;
   toggleMain: (workspaceId: string) => void;
   toggleWorktree: (worktreeId: string) => void;
   collapseAll: (
@@ -66,7 +70,14 @@ export function normalizeWorktreeExpandState(value: unknown): WorktreeExpandStat
     collapsedWorkspaceIds: normalizeIds(source.collapsedWorkspaceIds),
     collapsedMainWorkspaceIds: normalizeIds(source.collapsedMainWorkspaceIds),
     collapsedWorktreeIds: normalizeIds(source.collapsedWorktreeIds),
+    ...(source.allowMultipleWorkspaces === true ? { allowMultipleWorkspaces: true as const } : {}),
   };
+}
+
+export function allowsMultipleWorkspaces(
+  state: Pick<WorktreeExpandState, 'allowMultipleWorkspaces'> | undefined,
+): boolean {
+  return state?.allowMultipleWorkspaces === true;
 }
 
 export function isWorkspaceExpanded(state: WorktreeExpandState, workspaceId: string): boolean {
@@ -140,6 +151,14 @@ export function createWorktreeExpandStateStore(
           if (id === workspaceId) delete draft.collapsedWorkspaceIds[id];
           else draft.collapsedWorkspaceIds[id] = true;
         }
+      });
+    },
+    setAllowMultipleWorkspaces: (allow) => {
+      const next = allow === true;
+      if (allowsMultipleWorkspaces(store.getSnapshot()) === next) return;
+      store.update((draft) => {
+        if (next) draft.allowMultipleWorkspaces = true;
+        else delete draft.allowMultipleWorkspaces;
       });
     },
     toggleMain: (workspaceId) => {

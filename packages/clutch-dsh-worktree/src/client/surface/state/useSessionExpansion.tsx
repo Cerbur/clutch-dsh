@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  allowsMultipleWorkspaces,
   isMainExpanded,
   isWorkspaceExpanded,
   isWorktreeExpanded,
@@ -101,8 +102,11 @@ export function useSessionExpansion({ read, source, props }: Input) {
     activeReveal.sessionId === currentSessionId &&
     currentRevealKeys.has(key) &&
     activeReveal.suppressedKeys[key] !== true;
-  // Only one Workspace is open at a time: exactly one owns the tree body. A temporary
-  // current-Session reveal is the immediate choice; the store write below settles it.
+  const allowMultiple = allowsMultipleWorkspaces(expandSnapshot);
+  // By default only one Workspace is open at a time: exactly one owns the tree body.
+  // A temporary current-Session reveal is the immediate choice; the store write below
+  // settles it. When multi-Workspace expansion is enabled, each Workspace tracks its
+  // own expanded state and current-Session reveal adds visibility without collapsing others.
   const revealedWorkspaceId =
     currentSessionLocation?.workspaceId !== undefined &&
     workspaceIds.includes(currentSessionLocation.workspaceId) &&
@@ -114,7 +118,25 @@ export function useSessionExpansion({ read, source, props }: Input) {
     workspaceIds,
     revealedWorkspaceId,
   );
-  const isWorkspaceOpen = (workspaceId: string): boolean => workspaceId === openWorkspaceId;
+  const isWorkspaceOpen = (workspaceId: string): boolean =>
+    allowMultiple
+      ? isWorkspaceExpanded(expandSnapshot, workspaceId) ||
+        isCurrentSessionReveal('workspace:' + workspaceId)
+      : workspaceId === openWorkspaceId;
+  const clearSessionGroups = (groupKeys: readonly string[]): void => {
+    if (groupKeys.length === 0) return;
+    setExpandedSessionGroups((current) =>
+      groupKeys.some((key) => key in current)
+        ? clearSessionGroupExpansion(current, groupKeys)
+        : current,
+    );
+  };
+  const workspaceGroupKeys = (workspaceId: string): string[] => [
+    'main:' + workspaceId,
+    ...(viewByWorkspace.get(workspaceId)?.worktrees.map((record) => record.worktreeId) ?? []).map(
+      (worktreeId) => 'worktree:' + worktreeId,
+    ),
+  ];
   useLayoutEffect(() => {
     locateGenerationRef.current += 1;
     positionedLocateGenerationRef.current = undefined;
@@ -156,9 +178,14 @@ export function useSessionExpansion({ read, source, props }: Input) {
     query,
     readState.status,
   ]);
-  // Keep the tab choice as one persisted value. A revealed current-Session Workspace
-  // wins immediately; legacy multi-open records settle on the first open choice.
+  // Keep the tab choice as one persisted value while multi-Workspace expansion is off.
+  // A revealed current-Session Workspace wins immediately; multi-open records settle on
+  // the current Session's Workspace (when active) or the first open choice.
   useLayoutEffect(() => {
+    if (allowMultiple) {
+      appliedRevealRef.current = undefined;
+      return;
+    }
     if (
       mode !== 'worktree' ||
       readState.status !== 'ready' ||
@@ -175,11 +202,18 @@ export function useSessionExpansion({ read, source, props }: Input) {
       if (
         applied !== undefined &&
         applied.sessionId === currentSessionId &&
-        applied.workspaceId === revealedWorkspaceId
+        applied.workspaceId === revealedWorkspaceId &&
+        expandedIds.length <= 1
       ) {
         return;
       }
-      expandState.actions.openWorkspaceExclusive(revealedWorkspaceId, workspaceIds);
+      const collapsedIds = expandedIds.filter((id) => id !== revealedWorkspaceId);
+      if (collapsedIds.length > 0) {
+        clearSessionGroups(collapsedIds.flatMap(workspaceGroupKeys));
+      }
+      if (expandedIds.length !== 1 || expandedIds[0] !== revealedWorkspaceId) {
+        expandState.actions.openWorkspaceExclusive(revealedWorkspaceId, workspaceIds);
+      }
       appliedRevealRef.current = {
         sessionId: currentSessionId,
         workspaceId: revealedWorkspaceId,
@@ -187,9 +221,15 @@ export function useSessionExpansion({ read, source, props }: Input) {
       return;
     }
     if (expandedIds.length > 1 && openWorkspaceId !== undefined) {
+      const collapsedIds = expandedIds.filter((id) => id !== openWorkspaceId);
+      if (collapsedIds.length > 0) {
+        clearSessionGroups(collapsedIds.flatMap(workspaceGroupKeys));
+      }
       expandState.actions.openWorkspaceExclusive(openWorkspaceId, workspaceIds);
     }
   }, [
+    allowMultiple,
+    currentSessionId,
     mode,
     readState.status,
     workspaces.phase,
@@ -213,10 +253,6 @@ export function useSessionExpansion({ read, source, props }: Input) {
       readState.views.flatMap((view) => view.worktrees.map((record) => record.worktreeId)),
     );
   }, [expandState, readState.status, readState.views, workspaceIds, workspaces.phase]);
-  const clearSessionGroups = (groupKeys: readonly string[]): void => {
-    if (groupKeys.length === 0) return;
-    setExpandedSessionGroups((current) => clearSessionGroupExpansion(current, groupKeys));
-  };
   const suppressCurrentSessionReveal = (key: string): boolean => {
     if (!isCurrentSessionReveal(key)) return false;
     setCurrentSessionReveal((current) => {
@@ -228,13 +264,33 @@ export function useSessionExpansion({ read, source, props }: Input) {
     });
     return true;
   };
-  const workspaceGroupKeys = (workspaceId: string): string[] => [
-    'main:' + workspaceId,
-    ...(viewByWorkspace.get(workspaceId)?.worktrees.map((record) => record.worktreeId) ?? []).map(
-      (worktreeId) => 'worktree:' + worktreeId,
-    ),
-  ];
+  const unsuppressCurrentSessionReveal = (key: string): void => {
+    setCurrentSessionReveal((current) => {
+      if (current === undefined || current.sessionId !== currentSessionId) return current;
+      if (current.suppressedKeys[key] !== true) return current;
+      const suppressedKeys = { ...current.suppressedKeys };
+      delete suppressedKeys[key];
+      return { ...current, suppressedKeys };
+    });
+  };
   const toggleWorkspace = (workspaceId: string): void => {
+    if (allowMultiple) {
+      const persistedExpanded = isWorkspaceExpanded(expandSnapshot, workspaceId);
+      const autoExpanded = isCurrentSessionReveal('workspace:' + workspaceId);
+      const visuallyExpanded = persistedExpanded || autoExpanded;
+      if (visuallyExpanded && autoExpanded) {
+        suppressCurrentSessionReveal('workspace:' + workspaceId);
+      } else if (!visuallyExpanded) {
+        unsuppressCurrentSessionReveal('workspace:' + workspaceId);
+      }
+      if (visuallyExpanded && !persistedExpanded) {
+        clearSessionGroups(workspaceGroupKeys(workspaceId));
+        return;
+      }
+      expandState.actions.toggleWorkspace(workspaceId);
+      if (visuallyExpanded) clearSessionGroups(workspaceGroupKeys(workspaceId));
+      return;
+    }
     // The active tab closes on a second activation; an inactive tab replaces the
     // active one, so the tree body never shows two Workspaces at once.
     if (openWorkspaceId === workspaceId) {
@@ -250,6 +306,8 @@ export function useSessionExpansion({ read, source, props }: Input) {
       // Explicit tab selection outranks the automatic reveal of the Workspace that
       // owns the current Session until navigation changes.
       suppressCurrentSessionReveal('workspace:' + currentWorkspaceId);
+    } else if (currentWorkspaceId === workspaceId) {
+      unsuppressCurrentSessionReveal('workspace:' + workspaceId);
     }
     if (openWorkspaceId !== undefined) clearSessionGroups(workspaceGroupKeys(openWorkspaceId));
     expandState.actions.openWorkspaceExclusive(workspaceId, workspaceIds);

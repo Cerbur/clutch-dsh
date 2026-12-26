@@ -3,6 +3,8 @@ export const WORKTREE_NS = 'worktree' as const;
 export const zh = {
   'settings.sessionPanel': '显示 Worktree 面板信息',
   'settings.sessionPanelHint': '在会话面板中显示 Worktree 分栏。关闭后暂停该分栏的读取与监听，Dashboard 仍可使用。',
+  'settings.multiWorkspaceExpand': '允许同时展开多个 Workspace',
+  'settings.multiWorkspaceExpandHint': '开启后，在左侧 Worktree 列表中展开其他 Workspace 或切换会话时不会自动收起已展开的 Workspace，每个 Workspace 仍可独立收起。关闭后同一时间仅展开一个 Workspace。',
   'attribution.label': 'from {plugin}',
   'attribution.before': '组件来自插件 ',
   'attribution.after': '，欢迎提 issue or star，你的鼓励和批评对我们都很重要。',
@@ -532,6 +534,8 @@ export type WorktreeLocaleKey = keyof typeof zh;
 export const en = {
   'settings.sessionPanel': 'Show Worktree panel information',
   'settings.sessionPanelHint': 'Show the Worktree section in the Session panel. Turning it off pauses section reads and watches; Dashboard stays available.',
+  'settings.multiWorkspaceExpand': 'Allow expanding multiple Workspaces',
+  'settings.multiWorkspaceExpandHint': 'Keep other expanded Workspaces open when expanding a Workspace or switching Sessions in the Worktree sidebar. Each Workspace can still be collapsed individually; turning this off keeps only one Workspace expanded at a time.',
   'attribution.label': 'from {plugin}',
   'attribution.before': 'This component comes from the ',
   'attribution.after': ' plugin. Feel free to open an issue or leave a star—your encouragement and feedback mean a lot to us.',
