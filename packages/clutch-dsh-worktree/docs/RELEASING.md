@@ -70,7 +70,7 @@ runtime 版本承诺。
 | DSH compatibility floor | `dsh-v0.4.0-rc.1`                                                                                           |
 | verified DSH graph      | `dsh-v0.4.0-rc.1`                                                                                           |
 | package DSH range  | 所有 DSH 同步版本线的直接依赖（含 workspace path 工具、peer 和开发依赖）使用 `>=0.4.0-rc.1`                                                          |
-| local validation graph  | workspace lockfile 将这些直接依赖解析为 `0.4.0-rc.1`；Cordis peer `^4.3.0`、dev `4.3.0`；旧图仅通过 test-only alias 保留回归 |
+| local validation graph  | workspace lockfile 将这些直接依赖解析为 `0.4.0-rc.1`；Cordis peer `^4.3.0`、dev `4.3.0`（不再保留旧版 test-only alias） |
 | unsupported graph       | `dsh-v0.4.0-rc.1` 之前的版本（含 `0.3.x` 及更早 graph），不满足当前 Environment-backed `WorkspaceRegistry` 与 Settings slot/navigation contract |
 | forward compatibility   | 更高版本只有在保持 Controller、Store、WorkspaceSource、Connection 和 Slot contract 时才可候选，必须重新验证 |
 

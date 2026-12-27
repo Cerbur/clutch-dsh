@@ -67,6 +67,12 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
   }
 }
 
+declare module '@deepseek-ai/dsh-session-projection/types' {
+  interface SessionProjectionMap {
+    workingDirectory: string | null;
+  }
+}
+
 /** Narrow runtime face used at the renderer compatibility boundary. */
 export type WorktreeSlotRegistry = {
   readonly inject: (key: string, callback: () => (() => void) | Iterable<() => void>) => () => void;

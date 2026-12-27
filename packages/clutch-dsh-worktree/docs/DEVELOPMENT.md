@@ -343,8 +343,7 @@ Windows drive、extended prefix 与 UNC 在浏览器路径单测中验证；这�
 多位数统计与空 Git 面板，使用隔离组件 fixture 时需与实机联调结果区分。
 
 `/cluworktree` 的可选 Host 接缝需要原生 `commands`、`tools`、`sessionController`、
-`sessionQuery`、`agents`、`llm` 与 `systemPrompt` 服务。DSH 同步版本线的直接依赖统一声明 `>=0.4.0-rc.1`，本地 lockfile 解析至最低版本；
-`clutch-test-dsh-*-legacy` 别名仅为旧 registry/SDK 回归保留 `0.2.0-rc.1`，不代表支持旧宿主。
+`sessionQuery`、`agents`、`llm` 与 `systemPrompt` 服务。DSH 同步版本线的直接依赖统一声明 `>=0.4.0-rc.1`，本地 lockfile 解析至单一 `0.4.0-rc.1` 版本线（不再保留旧版测试别名）。
 当前 native/PTC admission 由真实源码集成测试覆盖。Host 与 Client 在 Cordis 共用 sessions 键。浏览器通过 `clientSessions` 使用官方 Client Controller 的 `ISessions` 类型，避免误用 Host SessionStore。
 Agent 工具启用状态属于当前运行时，重启后需重新执行指令。新增验证命令：
 
