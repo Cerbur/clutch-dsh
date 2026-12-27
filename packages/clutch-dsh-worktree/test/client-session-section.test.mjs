@@ -14,7 +14,8 @@ import { createSessionPanelResources } from '../lib/client/dashboard/session-pan
 import { observeSessionSection } from '../lib/client/dashboard/session-section-lifecycle.js';
 import { selectPopoverTarget } from '../lib/client/dashboard/popover-target.js';
 import { resolveWorktreeSessionContext } from '../lib/client/context/worktree-context.js';
-import { createWorktreeViewReader } from '../lib/client/view/worktree-view-read.js';
+import { createWorktreeContextProjection } from '../lib/client/context/worktree-context-store.js';
+import { createWorktreeViewReader, workspacePathChangeId } from '../lib/client/view/worktree-view-read.js';
 import { toWorktreeViewError } from '../lib/client/view/worktree-view-errors.js';
 import * as facts from '../lib/client/dashboard/git/git-facts.js';
 import { en } from '../lib/client/locales.js';
@@ -985,6 +986,292 @@ test('real official SessionPanel integration: resolves localized title, pauses o
     await React.act(async () => root.unmount());
     resources.dispose();
     reader.dispose();
+    dom.window.close();
+    for (const [key, descriptor] of originals) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key];
+    }
+  }
+});
+
+test('notifyWorkspacePathChange invalidates with changeId, restarts only that Workspace main watch, notifies with poll=false, and is inert after dispose', async () => {
+  const invalidations = [];
+  const ws1Polls = [];
+  const ws2Polls = [];
+  const starts = [];
+  const stops = [];
+  let seq = 0;
+  const idByLease = new Map();
+  const resources = createSessionPanelResources({
+    startGitWatch: async (input) => {
+      const id = `lease-${++seq}`;
+      starts.push([input.workspaceId, input.worktreeId]);
+      idByLease.set(id, [input.workspaceId, input.worktreeId]);
+      return id;
+    },
+    watchGitChanges: (_id, _revision, signal) => new Promise((resolve) => {
+      signal.addEventListener('abort', () => resolve(0), { once: true });
+    }),
+    stopGitWatch: async (id) => { stops.push(idByLease.get(id)); },
+  }, {
+    invalidate: (workspaceId, options) => invalidations.push([workspaceId, options]),
+  }, () => () => {});
+
+  const releaseWs1 = resources.observeWorkspace('ws1', (poll) => ws1Polls.push(poll));
+  const releaseWs2 = resources.observeWorkspace('ws2', (poll) => ws2Polls.push(poll));
+  const stopWs1Main = resources.observeGit({ workspaceId: 'ws1', worktreeId: 'main' });
+  const stopWs1Tree = resources.observeGit({ workspaceId: 'ws1', worktreeId: 'tree-1' });
+  const stopWs2Main = resources.observeGit({ workspaceId: 'ws2', worktreeId: 'main' });
+  await Promise.resolve();
+  await Promise.resolve();
+
+  invalidations.length = 0;
+  starts.length = 0;
+  stops.length = 0;
+
+  resources.notifyWorkspacePathChange('ws1', 'ws-path-change-1');
+  await Promise.resolve();
+  await Promise.resolve();
+
+  assert.deepEqual(invalidations, [['ws1', { changeId: 'ws-path-change-1' }]]);
+  assert.deepEqual(stops, [['ws1', 'main']], 'only ws1 main watch stops for restart');
+  assert.deepEqual(starts, [['ws1', 'main']], 'only ws1 main watch restarts; ws1 worktree and ws2 main stay untouched');
+  assert.deepEqual(ws1Polls, [false], 'active listener receives poll=false');
+  assert.deepEqual(ws2Polls, [], 'unrelated Workspace listener is not notified');
+
+  resources.dispose();
+  invalidations.length = 0;
+  starts.length = 0;
+  stops.length = 0;
+  ws1Polls.length = 0;
+
+  resources.notifyWorkspacePathChange('ws1', 'ws-path-change-2');
+  await Promise.resolve();
+  assert.deepEqual(invalidations, []);
+  assert.deepEqual(starts, []);
+  assert.deepEqual(stops, []);
+  assert.deepEqual(ws1Polls, []);
+  releaseWs1(); releaseWs2(); stopWs1Main(); stopWs1Tree(); stopWs2Main();
+});
+
+test('settled Workspace path change shares one Host read between context projection and active WorktreeSessionSection and restarts the main Git watch', async () => {
+  const dom = new JSDOM('<aside data-session-panel="docked"><section data-session-panel-section="clutch-dsh-worktree"><div id="head"></div><div id="body"><div id="root"></div></div></section></aside>', { url: 'https://dsh.test' });
+  const originals = new Map();
+  for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true })) {
+    originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+  }
+  const hook = await load('git/WorktreeGitOverview.tsx', {
+    react: React, 'react/jsx-runtime': jsx, '../../../contract/index.js': { WORKTREE_GIT_WORKING_TREE: 'working-tree' },
+    './git-facts.js': facts, './GitLineStats.js': {}, './GitCommitStats.js': {}, '../dashboard.css': { default: {} },
+  });
+  const { WorktreeSessionSection } = await load('WorktreeSessionSection.tsx', {
+    react: React, 'react/jsx-runtime': jsx,
+    '@deepseek-ai/dsh-client-ui-primitives': { Tooltip: ({ children }) => children },
+    '../PluginAttribution.js': { PluginAttribution: () => null },
+    '../dsh-icons.js': {
+      IconBranchOutline16: () => null, IconChevronsUpDownOutline16: () => null,
+      IconCompareSplitOutline16: () => null, IconEditOutline16: () => null,
+      IconFilesDiffOutline16: () => null, IconLoadingOutline16: () => null, IconRefreshOutline16: () => null,
+    },
+    './popover-target.js': { selectPopoverTarget },
+    '../context/worktree-context.js': { resolveWorktreeSessionContext },
+    '../view/worktree-view-errors.js': { toWorktreeViewError },
+    '../surface/notification-center.js': { worktreeNotifications: { reportError: () => {} } },
+    './session-section-lifecycle.js': { observeSessionSection },
+    './worktree-session-section.css': { default: {} },
+    './WorktreeDashboard.js': {
+      WorktreeBaselineEditor: () => null,
+      useWorktreeBaselineSync: () => ({ syncDialog: null }),
+    },
+    './git/WorktreeGitOverview.js': { ...hook, WorktreeGitOverviewValue: ({ state, metric }) =>
+      React.createElement('span', { 'data-metric-value': metric },
+        metric === 'workingTree' ? state.workingTreeFiles.length : state.history.ahead) },
+  });
+
+  const envState = {
+    ws1: { path: '/env-a', branch: 'env-a-branch', files: [] },
+    ws2: { path: '/ws2-a', branch: 'ws2-a-branch', files: [] },
+  };
+  const counts = { reads: [], starts: [], stops: [], invalidations: [], pathChanges: [] };
+  const nativeCalls = [];
+  const sessions = createStore({ current: 'local', byId: { local: {}, s2: {} } });
+  const workspaces = createStore({
+    phase: 'ready',
+    items: [
+      { workspaceId: 'ws1', title: 'One', path: '/env-a', sessionIds: ['local'] },
+      { workspaceId: 'ws2', title: 'Two', path: '/ws2-a', sessionIds: ['s2'] },
+    ],
+  });
+  let leaseSeq = 0;
+  const leaseOwners = new Map();
+  const manager = {
+    readWorkspaceNavigation: async ({ workspaceId }) => {
+      counts.reads.push(workspaceId);
+      const current = envState[workspaceId];
+      return {
+        worktrees: [],
+        bindings: [],
+        checkout: {
+          workspacePath: current.path,
+          gitRootPath: current.path,
+          currentHead: { kind: 'branch', name: current.branch, commit: `commit-${current.branch}` },
+        },
+        gitState: { ok: true, value: { currentBranch: current.branch } },
+        mainInstructions: '',
+      };
+    },
+    listWorktreeCommits: async () => ({ commits: [], truncated: false }),
+    listWorktreeCommitFiles: async ({ workspaceId }) => ({ files: envState[workspaceId].files }),
+    startGitWatch: async (input) => {
+      const id = `lease-${++leaseSeq}`;
+      counts.starts.push([input.workspaceId, input.worktreeId]);
+      leaseOwners.set(id, [input.workspaceId, input.worktreeId]);
+      return id;
+    },
+    watchGitChanges: (_id, _revision, signal) => new Promise((resolve) => {
+      signal.addEventListener('abort', () => resolve(0), { once: true });
+    }),
+    stopGitWatch: async (id) => { counts.stops.push(leaseOwners.get(id)); },
+  };
+  const baseReader = createWorktreeViewReader(manager, (workspaceId) => {
+    const snap = workspaces.getSnapshot();
+    return {
+      sessionIds: snap.items.find((item) => item.workspaceId === workspaceId)?.sessionIds ?? [],
+      pending: snap.phase !== undefined && snap.phase !== 'ready',
+    };
+  });
+  const reader = {
+    ...baseReader,
+    invalidate(workspaceId, options) {
+      counts.invalidations.push([workspaceId, options?.changeId]);
+      return baseReader.invalidate(workspaceId, options);
+    },
+  };
+  const resources = createSessionPanelResources(manager, reader, () => () => {});
+  const projection = createWorktreeContextProjection({
+    sessions,
+    workspaces,
+    viewReader: reader,
+    storeFactory: createSnapshotStore,
+    onWorkspacePathChange: (workspaceId, changeId) => {
+      counts.pathChanges.push([workspaceId, changeId]);
+      resources.notifyWorkspacePathChange(workspaceId, changeId);
+    },
+  });
+  const dashboardStore = createStore(undefined);
+  const useWorkspaces = (select) => React.useSyncExternalStore(
+    workspaces.subscribe,
+    () => select(workspaces.getSnapshot()),
+  );
+  const root = createRoot(dom.window.document.querySelector('#root'));
+  const settle = () => React.act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  try {
+    await projection.refresh();
+    await React.act(async () => {
+      root.render(React.createElement(WorktreeSessionSection, {
+        sessionId: 'local', presentation: 'docked', dismissOverlay: () => {},
+        useWorkspaces, t: (key) => key, manager: resources.manager, resources, viewReader: reader,
+        dashboardStore, openBaselineEditor: () => {}, openBaselineSync: () => {},
+        openNativeChanges: async (rec, sid, _isCurrent, scope) => { nativeCalls.push({ rec, sid, scope }); return 'opened'; },
+        refreshContext: async () => {}, openSession: () => {}, expand: () => true,
+      }));
+    });
+    await settle();
+    assert.equal(projection.store.getSnapshot().value.label, 'env-a-branch');
+    assert.equal(dom.window.document.querySelector('[data-metric-value="workingTree"]').textContent, '0');
+    assert.deepEqual(counts.starts, [['ws1', 'main']]);
+    assert.deepEqual(counts.reads, ['ws1', 'ws1'], 'initial panel mount revalidates after the already-completed context read');
+
+    counts.reads.length = 0;
+    counts.starts.length = 0;
+    counts.stops.length = 0;
+    counts.invalidations.length = 0;
+    counts.pathChanges.length = 0;
+
+    // Pending and loading replays must not refresh or restart the watch.
+    envState.ws1 = { path: '/env-pending', branch: 'stale-pending', files: [{ path: 'a.ts' }] };
+    await React.act(async () => {
+      workspaces.set({
+        phase: 'pending',
+        items: [
+          { workspaceId: 'ws1', title: 'One', path: '/env-pending', sessionIds: ['local'] },
+          { workspaceId: 'ws2', title: 'Two', path: '/ws2-a', sessionIds: ['s2'] },
+        ],
+      });
+      workspaces.set({
+        phase: 'loading',
+        items: [
+          { workspaceId: 'ws1', title: 'One', path: '/env-loading', sessionIds: ['local'] },
+          { workspaceId: 'ws2', title: 'Two', path: '/ws2-a', sessionIds: ['s2'] },
+        ],
+      });
+    });
+    await settle();
+    assert.deepEqual(counts.reads, []);
+    assert.deepEqual(counts.starts, []);
+    assert.deepEqual(counts.stops, []);
+    assert.deepEqual(counts.pathChanges, []);
+    assert.equal(projection.store.getSnapshot().value.label, 'env-a-branch');
+    assert.equal(dom.window.document.querySelector('[data-metric-value="workingTree"]').textContent, '0');
+
+    // Settled ready update for ws1 refreshes header context + active panel with ONE shared read and restarts main watch.
+    envState.ws1 = { path: '/env-b', branch: 'env-b-branch', files: [{ path: 'a.ts' }, { path: 'b.ts' }] };
+    const readyWs1 = { workspaceId: 'ws1', title: 'One', path: '/env-b', sessionIds: ['local'] };
+    await React.act(async () => {
+      workspaces.set({
+        phase: 'ready',
+        items: [
+          readyWs1,
+          { workspaceId: 'ws2', title: 'Two', path: '/ws2-a', sessionIds: ['s2'] },
+        ],
+      });
+    });
+    await settle();
+    const expectedChangeId = workspacePathChangeId(readyWs1, 'ws1');
+    assert.deepEqual(counts.pathChanges, [['ws1', expectedChangeId]]);
+    assert.deepEqual(counts.invalidations, [
+      ['ws1', expectedChangeId],
+      ['ws1', expectedChangeId],
+    ], 'context projection and session panel share the same workspacePathChangeId');
+    assert.deepEqual(counts.reads, ['ws1'], 'shared invalidation triggers exactly one Host read');
+    assert.deepEqual(counts.stops, [['ws1', 'main']]);
+    assert.deepEqual(counts.starts, [['ws1', 'main']]);
+    assert.equal(projection.store.getSnapshot().value.label, 'env-b-branch');
+    assert.equal(dom.window.document.querySelector('[data-metric-value="workingTree"]').textContent, '2');
+
+    await React.act(async () => dom.window.document.querySelector('[data-popover-metric="workingTree"]').click());
+    assert.equal(nativeCalls.at(-1).rec.absolutePath, '/env-b', 'panel mainCheckoutPath updates to the new directory');
+
+    // Non-current Workspace path change notifies onWorkspacePathChange without refreshing active ws1 header context or issuing RPCs.
+    counts.reads.length = 0;
+    counts.starts.length = 0;
+    counts.stops.length = 0;
+    counts.invalidations.length = 0;
+    counts.pathChanges.length = 0;
+    envState.ws2 = { path: '/ws2-b', branch: 'ws2-b-branch', files: [] };
+    const readyWs2 = { workspaceId: 'ws2', title: 'Two', path: '/ws2-b', sessionIds: ['s2'] };
+    await React.act(async () => {
+      workspaces.set({
+        phase: 'ready',
+        items: [readyWs1, readyWs2],
+      });
+    });
+    await settle();
+    const expectedWs2ChangeId = workspacePathChangeId(readyWs2, 'ws2');
+    assert.deepEqual(counts.pathChanges, [['ws2', expectedWs2ChangeId]]);
+    assert.deepEqual(counts.reads, []);
+    assert.deepEqual(counts.starts, []);
+    assert.deepEqual(counts.stops, []);
+    assert.equal(projection.store.getSnapshot().workspaceId, 'ws1');
+    assert.equal(projection.store.getSnapshot().value.label, 'env-b-branch');
+  } finally {
+    await React.act(async () => { root.unmount(); });
+    projection.dispose();
+    resources.dispose();
+    baseReader.dispose();
     dom.window.close();
     for (const [key, descriptor] of originals) {
       if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key];

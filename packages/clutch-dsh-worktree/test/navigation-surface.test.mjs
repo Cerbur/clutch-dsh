@@ -12,6 +12,7 @@ import * as readerModule from '../lib/client/view/worktree-view-read.js';
 import * as errors from '../lib/client/view/worktree-view-errors.js';
 import * as selectors from '../lib/client/surface/selectors.js';
 import * as session from '../lib/client/session/worktree-session.js';
+import { createWorktreeContextProjection } from '../lib/client/context/worktree-context-store.js';
 import { createVirtualWorkspaceMembership } from '../lib/client/session/virtual-workspace-membership.js';
 
 const compiled = ts.transpileModule(await readFile(new URL(
@@ -719,4 +720,494 @@ test('overlapping shared reads report once, multi-retry recovery resolves all pr
   mode = 'native';
   await React.act(async () => { root.render(React.createElement(Harness)); await tick(); });
   assert.ok(modalGenerationRef.current > generationBeforeExit);
+});
+
+test('changing workspace.path invalidates and refreshes only the affected Workspace', async (t) => {
+  const dom = new JSDOM('<div id="root"></div>');
+  const before = {
+    window: globalThis.window,
+    document: globalThis.document,
+    act: globalThis.IS_REACT_ACT_ENVIRONMENT,
+  };
+  globalThis.window = dom.window;
+  globalThis.document = dom.window.document;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const root = createRoot(dom.window.document.getElementById('root'));
+
+  const readCalls = [];
+  const invalidated = [];
+  const contextInvalidations = [];
+  const manager = {
+    readWorkspaceNavigation: async (input) => {
+      readCalls.push(input.workspaceId);
+      return snapshot(input.workspaceId === 'ws-a' ? 'branch-a' : 'branch-b');
+    },
+  };
+  const baseReader = readerModule.createWorktreeViewReader(manager);
+  const viewReader = {
+    ...baseReader,
+    invalidate(workspaceId, options) {
+      invalidated.push(workspaceId);
+      return baseReader.invalidate(workspaceId, options);
+    },
+  };
+  const registrationState = {
+    modalReadViewRef: { current: undefined },
+    setModalReadError() {},
+    setModalReadLoading() {},
+    setWorktreeModalWorkspaceId() {},
+    modalReadLoader: { current: { invalidate() {} } },
+  };
+  const props = {
+    manager,
+    viewReader,
+    invalidateWorktreeContext: async (workspaceId, options) => {
+      contextInvalidations.push([workspaceId, options]);
+    },
+  };
+
+  let mode = 'worktree';
+  const workspaceIds = ['ws-a', 'ws-b'];
+  let items = [
+    { workspaceId: 'ws-a', path: '/env-a-1', title: 'A', sessionIds: ['s-a'], createdAt: '' },
+    { workspaceId: 'ws-b', path: '/env-b-1', title: 'B', sessionIds: ['s-b'], createdAt: '' },
+  ];
+  let phase = 'ready';
+  let state;
+  function Surface() {
+    const source = {
+      mode,
+      workspaceIds,
+      workspaceIdsRef: { current: workspaceIds },
+      workspaces: { phase, items },
+      expandSnapshot: { collapsedWorkspaceIds: {} },
+      forkRecoverySnapshot: { revision: 0 },
+      sessionPresentations: {},
+    };
+    state = useSurfaceRefresh({ source, props, registrationState });
+    return null;
+  }
+
+  t.after(async () => {
+    await React.act(async () => root.unmount());
+    baseReader.dispose();
+    dom.window.close();
+    globalThis.window = before.window;
+    globalThis.document = before.document;
+    globalThis.IS_REACT_ACT_ENVIRONMENT = before.act;
+  });
+
+  await React.act(async () => { root.render(React.createElement(Surface)); await tick(); });
+  assert.deepEqual(readCalls.sort(), ['ws-a', 'ws-b']);
+  readCalls.length = 0;
+  invalidated.length = 0;
+  contextInvalidations.length = 0;
+
+  // Pending replay must not invalidate cached Workspace views.
+  phase = 'pending';
+  items = [
+    { workspaceId: 'ws-a', path: '/env-a-pending', title: 'A', sessionIds: ['s-a'], createdAt: '' },
+    { workspaceId: 'ws-b', path: '/env-b-1', title: 'B', sessionIds: ['s-b'], createdAt: '' },
+  ];
+  await React.act(async () => { root.render(React.createElement(Surface)); await tick(); });
+  assert.deepEqual(invalidated, []);
+  assert.deepEqual(readCalls, []);
+
+  // Changing ws-a.path in ready state refreshes and invalidates ONLY ws-a.
+  phase = 'ready';
+  items = [
+    { workspaceId: 'ws-a', path: '/env-a-2', title: 'A', sessionIds: ['s-a'], createdAt: '' },
+    { workspaceId: 'ws-b', path: '/env-b-1', title: 'B', sessionIds: ['s-b'], createdAt: '' },
+  ];
+  await React.act(async () => { root.render(React.createElement(Surface)); await tick(); });
+  assert.deepEqual(invalidated, ['ws-a']);
+  assert.deepEqual(readCalls, ['ws-a']);
+  assert.deepEqual(contextInvalidations, [['ws-a', { alreadyInvalidated: true }]]);
+  assert.equal(state.readState.status, 'ready');
+  assert.deepEqual(state.readState.views.map((view) => view.workspaceId), ['ws-a', 'ws-b']);
+
+  // Outside Worktree mode, changing ws-a.path invalidates ws-a and its context without calling refresh.
+  readCalls.length = 0;
+  invalidated.length = 0;
+  contextInvalidations.length = 0;
+  mode = 'native';
+  await React.act(async () => { root.render(React.createElement(Surface)); await tick(); });
+  items = [
+    { workspaceId: 'ws-a', path: '/env-a-3', title: 'A', sessionIds: ['s-a'], createdAt: '' },
+    { workspaceId: 'ws-b', path: '/env-b-1', title: 'B', sessionIds: ['s-b'], createdAt: '' },
+  ];
+  await React.act(async () => { root.render(React.createElement(Surface)); await tick(); });
+  assert.deepEqual(invalidated, ['ws-a']);
+  assert.deepEqual(readCalls, []);
+  assert.deepEqual(contextInvalidations, [['ws-a', { alreadyInvalidated: true }]]);
+});
+
+test('shared viewReader deduplicates workspace.path invalidations across context projection and surface refresh', async (t) => {
+  const dom = new JSDOM('<div id="root"></div>');
+  const before = {
+    window: globalThis.window,
+    document: globalThis.document,
+    act: globalThis.IS_REACT_ACT_ENVIRONMENT,
+  };
+  globalThis.window = dom.window;
+  globalThis.document = dom.window.document;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const root = createRoot(dom.window.document.getElementById('root'));
+
+  const createObservable = (initial) => {
+    let value = initial;
+    const listeners = new Set();
+    return {
+      getSnapshot: () => value,
+      subscribe(listener) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      set(next) {
+        value = next;
+        for (const listener of listeners) listener();
+      },
+    };
+  };
+  const createStore = (initial) => createObservable(initial);
+
+  const sessions = createObservable({
+    current: 's-a',
+    byId: { 's-a': {}, 's-a-2': {}, 's-b': {} },
+  });
+  const wsA0 = { workspaceId: 'ws-a', path: '/env-a', title: 'A', sessionIds: ['s-a', 's-a-2'], createdAt: '' };
+  const wsB0 = { workspaceId: 'ws-b', path: '/env-b-fixed', title: 'B', sessionIds: ['s-b'], createdAt: '' };
+  const workspaces = createObservable({ phase: 'ready', items: [wsA0, wsB0] });
+  const workspaceIds = ['ws-a', 'ws-b'];
+  const workspaceIdsRef = { current: workspaceIds };
+  const expandSnapshot = { collapsedWorkspaceIds: {} };
+  const forkRecoverySnapshot = { revision: 0 };
+  const sessionPresentations = {};
+
+  const readCalls = [];
+  const invalidateArgs = [];
+  const pendingReads = [];
+  let branchByPath = 'branch-env-a';
+  const manager = {
+    readWorkspaceNavigation: ({ workspaceId }) => {
+      readCalls.push(workspaceId);
+      const gate = deferred();
+      pendingReads.push({ workspaceId, branch: workspaceId === 'ws-a' ? branchByPath : 'branch-b', ...gate });
+      return gate.promise;
+    },
+  };
+  const baseReader = readerModule.createWorktreeViewReader(manager);
+  const viewReader = {
+    ...baseReader,
+    invalidate(workspaceId, options) {
+      invalidateArgs.push([workspaceId, options?.changeId]);
+      return baseReader.invalidate(workspaceId, options);
+    },
+  };
+  const projection = createWorktreeContextProjection({
+    sessions,
+    workspaces,
+    viewReader,
+    storeFactory: createStore,
+  });
+  const props = {
+    manager,
+    viewReader,
+    invalidateWorktreeContext: (workspaceId, options) => projection.invalidate(workspaceId, options),
+  };
+  const registrationState = {
+    modalReadViewRef: { current: undefined },
+    setModalReadError() {},
+    setModalReadLoading() {},
+    setWorktreeModalWorkspaceId() {},
+    modalReadLoader: { current: { invalidate() {} } },
+  };
+  let mode = 'worktree';
+  let state;
+  function Surface() {
+    const wsSnapshot = React.useSyncExternalStore(workspaces.subscribe, workspaces.getSnapshot);
+    const source = {
+      mode,
+      workspaceIds,
+      workspaceIdsRef,
+      workspaces: wsSnapshot,
+      expandSnapshot,
+      forkRecoverySnapshot,
+      sessionPresentations,
+    };
+    state = useSurfaceRefresh({ source, props, registrationState });
+    return null;
+  }
+
+  const flushReads = async () => {
+    while (pendingReads.length > 0) {
+      const next = pendingReads.shift();
+      next.resolve(snapshot(next.branch));
+    }
+    await tick();
+    await tick();
+  };
+
+  t.after(async () => {
+    await React.act(async () => root.unmount());
+    projection.dispose();
+    baseReader.dispose();
+    dom.window.close();
+    globalThis.window = before.window;
+    globalThis.document = before.document;
+    globalThis.IS_REACT_ACT_ENVIRONMENT = before.act;
+  });
+
+  await React.act(async () => {
+    root.render(React.createElement(Surface));
+    await tick();
+  });
+  await React.act(flushReads);
+  await React.act(async () => {
+    await projection.refresh();
+    await tick();
+  });
+  assert.equal(state.readState.views.find((view) => view.workspaceId === 'ws-a').currentBranch, 'branch-env-a');
+  assert.equal(projection.store.getSnapshot().value.label, 'branch-env-a');
+
+  const verifySingleTransition = async (nextPath, expectedBranch, expectedMode) => {
+    readCalls.length = 0;
+    invalidateArgs.length = 0;
+    branchByPath = expectedBranch;
+    const nextWsA = { ...wsA0, ...(nextPath === undefined ? { path: undefined } : { path: nextPath }) };
+    await React.act(async () => {
+      workspaces.set({ phase: 'ready', items: [nextWsA, wsB0] });
+      await tick();
+    });
+    assert.deepEqual(readCalls, ['ws-a'], `expected single RPC for ${String(nextPath)} in ${expectedMode} mode`);
+    assert.equal(invalidateArgs.length, 2, 'both consumers observe the path change');
+    assert.equal(invalidateArgs[0][0], 'ws-a');
+    assert.equal(invalidateArgs[1][0], 'ws-a');
+    assert.equal(typeof invalidateArgs[0][1], 'string');
+    assert.equal(invalidateArgs[0][1], invalidateArgs[1][1], 'both consumers share one changeId');
+    assert.equal(pendingReads.length, 1, 'exactly one in-flight RPC is created');
+    await React.act(flushReads);
+    assert.equal(projection.store.getSnapshot().value.label, expectedBranch);
+    if (expectedMode === 'worktree') {
+      assert.equal(state.readState.views.find((view) => view.workspaceId === 'ws-a').currentBranch, expectedBranch);
+    }
+    assert.equal(state.readState.views.find((view) => view.workspaceId === 'ws-b').currentBranch, 'branch-b');
+  };
+
+  // Worktree mode: /env-a -> /env-b, round-trip /env-b -> /env-a -> /env-b, string <-> undefined.
+  await verifySingleTransition('/env-b', 'branch-env-b', 'worktree');
+  await verifySingleTransition('/env-a', 'branch-env-a-again', 'worktree');
+  await verifySingleTransition('/env-b', 'branch-env-b-again', 'worktree');
+  await verifySingleTransition(undefined, 'branch-env-none', 'worktree');
+  await verifySingleTransition('/env-c', 'branch-env-c', 'worktree');
+
+  // Native mode: single RPC shared by both consumers on path changes and undefined <-> string.
+  mode = 'native';
+  await React.act(async () => {
+    root.render(React.createElement(Surface));
+    await tick();
+  });
+  await verifySingleTransition('/env-d', 'branch-env-d', 'native');
+  await verifySingleTransition(undefined, 'branch-env-none-2', 'native');
+  await verifySingleTransition('/env-e', 'branch-env-e', 'native');
+
+  // Non-'pending' pending phases and session switch during pending must not invalidate viewReader.
+  readCalls.length = 0;
+  invalidateArgs.length = 0;
+  const wsALoading = { ...wsA0, path: '/env-loading' };
+  await React.act(async () => {
+    workspaces.set({ phase: 'loading', items: [wsALoading, wsB0] });
+    sessions.set({ current: 's-a-2', byId: { 's-a': {}, 's-a-2': {}, 's-b': {} } });
+    await tick();
+  });
+  await React.act(flushReads);
+  assert.deepEqual(invalidateArgs, []);
+  assert.deepEqual(readCalls, []);
+
+  // Settling ready('/env-loading') after loading('/env-loading') + s-a->s-a-2 still deduplicates to one invalidation and one Host read.
+  readCalls.length = 0;
+  invalidateArgs.length = 0;
+  branchByPath = 'branch-env-loading';
+  await React.act(async () => {
+    workspaces.set({ phase: 'ready', items: [wsALoading, wsB0] });
+    await tick();
+  });
+  assert.deepEqual(readCalls, ['ws-a']);
+  assert.equal(invalidateArgs.length, 2, 'both consumers observe the settled path change');
+  assert.equal(invalidateArgs[0][0], 'ws-a');
+  assert.equal(invalidateArgs[1][0], 'ws-a');
+  assert.equal(typeof invalidateArgs[0][1], 'string');
+  assert.equal(invalidateArgs[0][1], invalidateArgs[1][1], 'both consumers share one changeId');
+  assert.equal(pendingReads.length, 1, 'exactly one in-flight RPC is created');
+  await React.act(flushReads);
+  assert.equal(projection.store.getSnapshot().sessionId, 's-a-2');
+  assert.equal(projection.store.getSnapshot().value.label, 'branch-env-loading');
+  assert.equal(state.readState.views.find((view) => view.workspaceId === 'ws-b').currentBranch, 'branch-b');
+});
+
+test('shared viewReader detects unseen pending Workspace path changes on ready and skips unchanged ones', async (t) => {
+  const dom = new JSDOM('<div id="root"></div>');
+  const before = {
+    window: globalThis.window,
+    document: globalThis.document,
+    act: globalThis.IS_REACT_ACT_ENVIRONMENT,
+  };
+  globalThis.window = dom.window;
+  globalThis.document = dom.window.document;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const root = createRoot(dom.window.document.getElementById('root'));
+
+  const createObservable = (initial) => {
+    let value = initial;
+    const listeners = new Set();
+    return {
+      getSnapshot: () => value,
+      subscribe(listener) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      set(next) {
+        value = next;
+        for (const listener of listeners) listener();
+      },
+    };
+  };
+
+  const runScenario = async (readyPath) => {
+    const sessions = createObservable({ current: 's1', byId: { s1: {} } });
+    const workspaces = createObservable({ phase: 'pending', items: [] });
+    const workspaceIdsRef = { current: [] };
+    const expandSnapshot = { collapsedWorkspaceIds: {} };
+    const forkRecoverySnapshot = { revision: 0 };
+    const sessionPresentations = {};
+    const readCalls = [];
+    const invalidateArgs = [];
+    const pendingReads = [];
+    let currentBranch = 'branch-a';
+    const manager = {
+      readWorkspaceNavigation: ({ workspaceId }) => {
+        readCalls.push(workspaceId);
+        const gate = deferred();
+        pendingReads.push({ workspaceId, branch: currentBranch, ...gate });
+        return gate.promise;
+      },
+    };
+    const baseReader = readerModule.createWorktreeViewReader(manager);
+    const viewReader = {
+      ...baseReader,
+      invalidate(workspaceId, options) {
+        invalidateArgs.push([workspaceId, options?.changeId]);
+        return baseReader.invalidate(workspaceId, options);
+      },
+    };
+    const projection = createWorktreeContextProjection({
+      sessions,
+      workspaces,
+      viewReader,
+      storeFactory: (initial) => createObservable(initial),
+    });
+    const props = {
+      manager,
+      viewReader,
+      invalidateWorktreeContext: (workspaceId, options) => projection.invalidate(workspaceId, options),
+    };
+    const registrationState = {
+      modalReadViewRef: { current: undefined },
+      setModalReadError() {},
+      setModalReadLoading() {},
+      setWorktreeModalWorkspaceId() {},
+      modalReadLoader: { current: { invalidate() {} } },
+    };
+    let state;
+    function Surface() {
+      const wsSnapshot = React.useSyncExternalStore(workspaces.subscribe, workspaces.getSnapshot);
+      const workspaceIds = React.useMemo(
+        () => wsSnapshot.items.map((item) => item.workspaceId),
+        [wsSnapshot.items],
+      );
+      workspaceIdsRef.current = workspaceIds;
+      const source = {
+        mode: 'worktree',
+        workspaceIds,
+        workspaceIdsRef,
+        workspaces: wsSnapshot,
+        expandSnapshot,
+        forkRecoverySnapshot,
+        sessionPresentations,
+      };
+      state = useSurfaceRefresh({ source, props, registrationState });
+      return null;
+    }
+    const flushReads = async () => {
+      while (pendingReads.length > 0) {
+        const next = pendingReads.shift();
+        next.resolve(snapshot(next.branch));
+      }
+      await tick();
+      await tick();
+    };
+    try {
+      await React.act(async () => {
+        root.render(React.createElement(Surface));
+        await tick();
+      });
+      assert.deepEqual(invalidateArgs, []);
+      assert.deepEqual(readCalls, []);
+
+      // Unseen ws1 arrives and is cached during pending.
+      await React.act(async () => {
+        workspaces.set({
+          phase: 'pending',
+          items: [{ workspaceId: 'ws1', path: '/a', title: 'One', sessionIds: ['s1'], createdAt: '' }],
+        });
+        await tick();
+      });
+      await React.act(flushReads);
+      assert.deepEqual(invalidateArgs, []);
+      assert.deepEqual(readCalls, ['ws1']);
+      assert.equal(projection.store.getSnapshot().value.label, 'branch-a');
+
+      readCalls.length = 0;
+      invalidateArgs.length = 0;
+      currentBranch = readyPath === '/a' ? 'should-not-read' : 'branch-b';
+      const readyWs1 = { workspaceId: 'ws1', path: readyPath, title: 'One', sessionIds: ['s1'], createdAt: '' };
+      await React.act(async () => {
+        workspaces.set({ phase: 'ready', items: [readyWs1] });
+        await tick();
+      });
+      if (readyPath === '/a') {
+        await React.act(flushReads);
+        assert.deepEqual(invalidateArgs, []);
+        assert.deepEqual(readCalls, []);
+        assert.equal(projection.store.getSnapshot().value.label, 'branch-a');
+        assert.equal(state.readState.views.find((view) => view.workspaceId === 'ws1').currentBranch, 'branch-a');
+      } else {
+        assert.deepEqual(readCalls, ['ws1']);
+        assert.equal(invalidateArgs.length, 2, 'both consumers observe the pending-to-ready path change');
+        assert.equal(invalidateArgs[0][0], 'ws1');
+        assert.equal(invalidateArgs[1][0], 'ws1');
+        assert.equal(typeof invalidateArgs[0][1], 'string');
+        assert.equal(invalidateArgs[0][1], invalidateArgs[1][1], 'both consumers share one changeId');
+        assert.equal(pendingReads.length, 1, 'exactly one in-flight Host read is created');
+        await React.act(flushReads);
+        assert.equal(projection.store.getSnapshot().value.label, 'branch-b');
+        assert.equal(state.readState.views.find((view) => view.workspaceId === 'ws1').currentBranch, 'branch-b');
+      }
+    } finally {
+      await React.act(async () => root.render(null));
+      projection.dispose();
+      baseReader.dispose();
+    }
+  };
+
+  t.after(async () => {
+    await React.act(async () => root.unmount());
+    dom.window.close();
+    globalThis.window = before.window;
+    globalThis.document = before.document;
+    globalThis.IS_REACT_ACT_ENVIRONMENT = before.act;
+  });
+
+  await runScenario('/b');
+  await runScenario('/a');
 });

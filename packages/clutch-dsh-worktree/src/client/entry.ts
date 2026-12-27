@@ -35,7 +35,7 @@ import {
   type WorktreeSectionDialog,
   type WorktreeSectionDialogsProps,
 } from './dashboard/WorktreeSessionSection.js';
-import { createSessionPanelResources } from './dashboard/session-panel-resources.js';
+import { createSessionPanelResources, type SessionPanelResources } from './dashboard/session-panel-resources.js';
 import { createSessionPanelPreference } from './dashboard/session-panel-preference.js';
 import { DashboardHeaderAction } from './dashboard/DashboardHeaderAction.js';
 import type { DashboardRecord, DashboardSelection } from './dashboard/dashboard-selection.js';
@@ -351,11 +351,15 @@ export function apply(ctx: Context): void {
     };
   }, 'clutch-dsh-worktree: restart reminder');
   const virtualWorkspaceMembership = createVirtualWorkspaceMembership(ctx.workspaces.list);
+  let sessionPanelResources: SessionPanelResources | undefined;
   const contextProjection = createWorktreeContextProjection({
     sessions: sessions.list,
     workspaces: ctx.workspaces.list,
     viewReader,
     storeFactory: createSnapshotStore,
+    onWorkspacePathChange: (workspaceId, changeId) => {
+      sessionPanelResources?.notifyWorkspacePathChange(workspaceId, changeId);
+    },
   });
   const toolChanges = createWorktreeToolChangeMonitor({
     read: (revision, signal) => manager.watchToolChanges(revision, signal),
@@ -635,10 +639,12 @@ export function apply(ctx: Context): void {
   );
 
   const sectionResources = createSessionPanelResources(manager, viewReader, toolChanges.subscribe);
+  sessionPanelResources = sectionResources;
   ctx.effect(() => {
     const offReset = ctx.on('connection/reset', () => sectionResources.reset());
     return () => {
       offReset();
+      if (sessionPanelResources === sectionResources) sessionPanelResources = undefined;
       sectionResources.dispose();
     };
   }, 'clutch-dsh-worktree: Session section resources');

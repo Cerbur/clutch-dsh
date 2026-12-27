@@ -226,6 +226,18 @@ projection so unrelated ready Workspaces remain visible while a replacement read
 fails with a retryable target-scoped error. The modal loader adds its own callback-generation guard
 on top of the shared reader so an obsolete modal request cannot update modal state.
 
+Ready `WorkspaceView.path` updates (from DSH `0.4.0-rc.1` environment updates) invalidate only the
+affected Workspace in the shared `WorktreeViewReader` using a snapshot-scoped
+`workspacePathChangeId`, and forward that notification through
+`sectionResources.notifyWorkspacePathChange`, so the Context projection, Worktree Surface, and any
+active Current Session Worktree panel share one invalidation and one replacement read (while
+restarting any active `'main'` Git watch for that Workspace). Pending list phases suppress
+invalidation without overwriting confirmed baselines, while seeding newly appeared pending Workspaces
+so a path change before `ready` still invalidates on settlement. When a non-current Workspace's path
+changes in a ready snapshot, the Context projection marks that Workspace stale in the reader and
+notifies any active Session panel for that Workspace without refreshing the active Session's header
+context or issuing an RPC for the header until that Workspace is selected.
+
 The native Workspace listener used by Fork recovery has a separate structural signature. It tracks
 Workspace identity and membership only for Fork-related parent/child Sessions. Title, path, order,
 recency, and an ordinary Worktree Session's browser-local membership projection do not force a Fork

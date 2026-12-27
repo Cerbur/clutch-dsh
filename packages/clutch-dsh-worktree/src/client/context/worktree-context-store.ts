@@ -11,9 +11,11 @@ import {
   type WorktreeSessionContext,
 } from './worktree-context.js';
 import { deriveRecentWorkspaceId, type SessionLike } from '../view/view-mode.js';
+import { isPendingListPhase } from '../surface/selectors.js';
 import {
   type WorktreeViewReader,
   toWorktreeViewError,
+  workspacePathChangeId,
   type WorktreeViewData,
   type WorktreeViewError,
 } from '../view/worktree-view.js';
@@ -60,6 +62,7 @@ export interface WorktreeContextProjectionInput {
   readonly workspaces: ObservableSnapshot<WorkspaceSnapshot>;
   readonly viewReader: WorktreeViewReader;
   readonly storeFactory: WorktreeContextStoreFactory;
+  readonly onWorkspacePathChange?: (workspaceId: string, changeId: string) => void;
 }
 
 const notReady = (): WorktreeSessionContext => ({ kind: 'none', reason: 'not-ready' });
@@ -77,25 +80,49 @@ function scheduledRefresh(): ScheduledRefresh {
   return { promise, resolve };
 }
 
-function identityFrom(
+interface ResolvedIdentity {
+  readonly identity: CurrentIdentity;
+  readonly workspaces: WorkspaceSnapshot['items'];
+  readonly pending: boolean;
+}
+
+function resolveCurrentIdentity(
   sessions: ObservableSnapshot<SessionSnapshot>,
   workspaces: ObservableSnapshot<WorkspaceSnapshot>,
-): CurrentIdentity {
+): ResolvedIdentity {
   const sessionSnapshot = sessions.getSnapshot();
   const workspaceSnapshot = workspaces.getSnapshot();
+  const pending = isPendingListPhase(workspaceSnapshot.phase);
   const sessionId = currentSessionIdFromList(sessionSnapshot);
   if (sessionId === undefined) {
+    const workspaceId = deriveRecentWorkspaceId(
+      { items: workspaceSnapshot.items },
+      sessionSnapshot.byId as Readonly<Record<string, SessionLike | undefined>>,
+    );
     return {
-      workspaceId: deriveRecentWorkspaceId(
-        { items: workspaceSnapshot.items },
-        sessionSnapshot.byId as Readonly<Record<string, SessionLike | undefined>>,
-      ),
+      identity: { workspaceId },
+      workspaces: workspaceSnapshot.items,
+      pending,
     };
   }
   const workspace = workspaceSnapshot.items.find(
     (candidate) => candidate.sessionIds.includes(sessionId),
   );
-  return { sessionId, workspaceId: workspace?.workspaceId };
+  return {
+    identity: {
+      sessionId,
+      workspaceId: workspace?.workspaceId,
+    },
+    workspaces: workspaceSnapshot.items,
+    pending,
+  };
+}
+
+function identityFrom(
+  sessions: ObservableSnapshot<SessionSnapshot>,
+  workspaces: ObservableSnapshot<WorkspaceSnapshot>,
+): CurrentIdentity {
+  return resolveCurrentIdentity(sessions, workspaces).identity;
 }
 
 /**
@@ -116,13 +143,23 @@ export function createWorktreeContextProjection(
   let scheduleTicket = 0;
   let scheduledCompletion: ScheduledRefresh | undefined;
   let latestRefresh: Promise<void> = Promise.resolve();
-  let lastObservedIdentity: CurrentIdentity | undefined;
+  let lastObservedOwner: CurrentIdentity | undefined;
+  let knownWorkspacePaths = new Map<string, string | undefined>();
 
-  const sameIdentity = (
-    left: CurrentIdentity | undefined,
-    right: CurrentIdentity,
-  ): boolean => left?.sessionId === right.sessionId
-    && left?.workspaceId === right.workspaceId;
+  const recordKnownWorkspacePaths = (
+    items: WorkspaceSnapshot['items'],
+    pending: boolean,
+  ): void => {
+    if (pending) {
+      for (const workspace of items) {
+        if (!knownWorkspacePaths.has(workspace.workspaceId)) {
+          knownWorkspacePaths.set(workspace.workspaceId, workspace.path);
+        }
+      }
+      return;
+    }
+    knownWorkspacePaths = new Map(items.map((workspace) => [workspace.workspaceId, workspace.path]));
+  };
 
   const workspaceTitleFor = (workspaceId: string): string | undefined =>
     input.workspaces.getSnapshot().items.find((candidate) => candidate.workspaceId === workspaceId)
@@ -204,8 +241,9 @@ export function createWorktreeContextProjection(
   const runRefresh = async (): Promise<void> => {
     if (disposed) return;
     const requestGeneration = ++generation;
-    const identity = identityFrom(input.sessions, input.workspaces);
-    lastObservedIdentity = identity;
+    const { identity, workspaces, pending } = resolveCurrentIdentity(input.sessions, input.workspaces);
+    lastObservedOwner = identity;
+    recordKnownWorkspacePaths(workspaces, pending);
     setPending(identity);
     if (identity.workspaceId === undefined) return;
 
@@ -263,7 +301,6 @@ export function createWorktreeContextProjection(
 
   const refresh = (): Promise<void> => {
     cancelScheduledRefresh();
-    lastObservedIdentity = identityFrom(input.sessions, input.workspaces);
     const completion = runRefresh();
     latestRefresh = completion;
     return completion;
@@ -271,12 +308,31 @@ export function createWorktreeContextProjection(
 
   const scheduleRefresh = (): void => {
     if (disposed) return;
-    const identity = identityFrom(input.sessions, input.workspaces);
-    if (sameIdentity(lastObservedIdentity, identity)) {
+    const { identity, workspaces, pending } = resolveCurrentIdentity(input.sessions, input.workspaces);
+    const sameOwner =
+      lastObservedOwner?.sessionId === identity.sessionId
+      && lastObservedOwner?.workspaceId === identity.workspaceId;
+    const changedWorkspaces = pending
+      ? []
+      : workspaces.filter(
+        (workspace) =>
+          knownWorkspacePaths.has(workspace.workspaceId)
+          && knownWorkspacePaths.get(workspace.workspaceId) !== workspace.path,
+      );
+    recordKnownWorkspacePaths(workspaces, pending);
+    for (const workspace of changedWorkspaces) {
+      const changeId = workspacePathChangeId(workspace, workspace.workspaceId);
+      input.viewReader.invalidate(workspace.workspaceId, { changeId });
+      input.onWorkspacePathChange?.(workspace.workspaceId, changeId);
+    }
+    const currentPathChanged =
+      identity.workspaceId !== undefined
+      && changedWorkspaces.some((workspace) => workspace.workspaceId === identity.workspaceId);
+    if (sameOwner && !currentPathChanged) {
       syncWorkspaceTitle(identity);
       return;
     }
-    lastObservedIdentity = identity;
+    lastObservedOwner = identity;
     generation += 1;
     setPending(identity);
     if (scheduled) return;

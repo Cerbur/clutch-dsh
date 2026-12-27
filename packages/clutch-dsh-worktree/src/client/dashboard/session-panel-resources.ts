@@ -48,6 +48,12 @@ export function createSessionPanelResources(manager: Manager, reader: WorktreeVi
   return {
     manager: sharedManager,
     refresh(workspaceId: string) { notify(workspaceId, true); },
+    notifyWorkspacePathChange(workspaceId: string, changeId: string) {
+      if (disposed) return;
+      reader.invalidate(workspaceId, { changeId });
+      watches.get(JSON.stringify([workspaceId, 'main']))?.restart();
+      notify(workspaceId, false);
+    },
     reset() {
       if (disposed) return;
       for (const watch of watches.values()) watch.restart();

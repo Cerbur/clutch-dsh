@@ -461,6 +461,11 @@ Dashboard Overview，右侧常显基线编辑铅笔按钮）、**领先 / 落后
 首次加载（含 Workspace 列表 pending 阶段）使用行内占位；刷新保留 ready 事实直到新事实或显式目标错误到达。
 健康的 Local 仅读取实时文件，不附加冗余状态提示。
 
+在 DSH `0.4.0-rc.1` 上，当已就绪（`ready`）列表快照中的 Workspace 默认环境目录发生变化时，
+仅刷新该 Workspace 的 Worktree 侧栏列表、Session 标题栏上下文及活跃的当前 Session Worktree 面板
+（共享一次读取，并重启该 Workspace 活跃的 Local/Main Git 监听），其他已就绪的 Workspace
+保持可见且不受影响。`pending` 或 `loading` 列表重放会保留现有视图，并将刷新推迟到列表就绪后再执行。
+
 已核对版本中，折叠分栏仍挂载正文，仅通过 `hidden` 隐藏。
 插件在折叠、官方面板开始退出或 Dashboard 覆盖原生主区域时暂停 Workspace 读取、Git 监听与 60 秒兜底轮询，卸载时释放。
 重新展开只重新校验所属 Workspace；连接重置后立即重启退避中的监听并重验活跃 Workspace。消费者退役后的迟到响应不能发起后续读取。

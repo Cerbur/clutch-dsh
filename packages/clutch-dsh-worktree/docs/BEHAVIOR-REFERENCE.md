@@ -566,6 +566,12 @@ read-failure states never borrow another checkout. Initial loading (including pe
 startup) uses row placeholders; refresh keeps ready facts until new facts or an explicit target error
 arrives. Local reads only live files without adding a redundant status banner.
 
+When a Workspace's default environment directory changes in a settled (`ready`) list snapshot on
+DSH `0.4.0-rc.1`, only that Workspace's Worktree sidebar list, Session header context, and any
+active Current Session Worktree panel refresh (sharing one read, and restarting any active
+Local/Main Git watch) while other ready Workspaces stay visible and untouched. Pending or loading
+list replays preserve existing views and defer refresh until the list settles.
+
 In the verified DSH version, collapsing a section keeps its content mounted under `hidden`.
 The plugin pauses Workspace reads, Git watches and 60-second fallback polling on collapse or panel
 exit or while Dashboard covers the native center, and releases them on unmount. Reopening revalidates

@@ -1539,3 +1539,117 @@ test('registers "前往 Dashboard" into sessionLogDownload when available', asyn
 
   for (const dispose of fixture.disposers.reverse()) dispose();
 });
+
+test('entry wires settled Workspace path changes to sectionResources with one shared read and main Git watch restart', async () => {
+  const navReads = [];
+  const watchStarts = [];
+  const watchStops = [];
+  let leaseSeq = 0;
+  const leaseById = new Map();
+  const fixture = await loadClientEntry({
+    sessionListSnapshot: {
+      phase: 'ready',
+      ids: ['session-current'],
+      byId: { 'session-current': { id: 'session-current', blank: false } },
+      current: 'session-current',
+    },
+    workspaceSnapshot: {
+      phase: 'ready',
+      items: [
+        { workspaceId: 'workspace-current', path: '/env-a', title: 'Current', sessionIds: ['session-current'] },
+        { workspaceId: 'workspace-other', path: '/other-a', title: 'Other', sessionIds: [] },
+      ],
+    },
+    rpc: {
+      call(_channel, endpoint, payload, signal) {
+        const input = payload?.args?.input;
+        if (endpoint === 'worktreeManager/readWorkspaceNavigation') {
+          navReads.push(input.workspaceId);
+          return Promise.resolve({
+            ok: true,
+            value: {
+              ok: true,
+              value: {
+                worktrees: [],
+                bindings: [],
+                checkout: {
+                  workspacePath: '/env-b',
+                  gitRootPath: '/env-b',
+                  currentHead: { kind: 'branch', name: 'main', commit: 'abc' },
+                },
+                gitState: { ok: true, value: { currentBranch: 'main' } },
+                mainInstructions: '',
+              },
+            },
+          });
+        }
+        if (endpoint === 'worktreeManager/startGitWatch') {
+          const id = `lease-${++leaseSeq}`;
+          watchStarts.push([input.workspaceId, input.worktreeId]);
+          leaseById.set(id, [input.workspaceId, input.worktreeId]);
+          return Promise.resolve({ ok: true, value: { ok: true, value: id } });
+        }
+        if (endpoint === 'worktreeManager/watchGitChanges') {
+          return new Promise((resolve) => {
+            signal.addEventListener('abort', () => resolve({ ok: true, value: { ok: true, value: 0 } }), { once: true });
+          });
+        }
+        if (endpoint === 'worktreeManager/stopGitWatch') {
+          watchStops.push(leaseById.get(input.watchId));
+          return Promise.resolve({ ok: true, value: { ok: true, value: null } });
+        }
+        return Promise.resolve({ ok: true, value: { ok: true, value: [] } });
+      },
+    },
+  });
+  const flush = async () => {
+    await setImmediate();
+    await setImmediate();
+  };
+  await flush();
+  const section = fixture.registrationsBySlot.get('conversation.session.panel.section').options.inject();
+  const polls = [];
+  const releaseWs = section.resources.observeWorkspace('workspace-current', (poll) => {
+    polls.push(poll);
+    void section.viewReader.read('workspace-current', { current: true });
+  });
+  const releaseMain = section.resources.observeGit({ workspaceId: 'workspace-current', worktreeId: 'main' });
+  const releaseOther = section.resources.observeGit({ workspaceId: 'workspace-other', worktreeId: 'main' });
+  await flush();
+
+  navReads.length = 0;
+  watchStarts.length = 0;
+  watchStops.length = 0;
+
+  fixture.setWorkspaceSnapshot({
+    phase: 'pending',
+    items: [
+      { workspaceId: 'workspace-current', path: '/env-pending', title: 'Current', sessionIds: ['session-current'] },
+      { workspaceId: 'workspace-other', path: '/other-a', title: 'Other', sessionIds: [] },
+    ],
+  });
+  await flush();
+  assert.deepEqual(polls, []);
+  assert.deepEqual(navReads, []);
+  assert.deepEqual(watchStarts, []);
+  assert.deepEqual(watchStops, []);
+
+  fixture.setWorkspaceSnapshot({
+    phase: 'ready',
+    items: [
+      { workspaceId: 'workspace-current', path: '/env-b', title: 'Current', sessionIds: ['session-current'] },
+      { workspaceId: 'workspace-other', path: '/other-a', title: 'Other', sessionIds: [] },
+    ],
+  });
+  await flush();
+
+  assert.deepEqual(polls, [false]);
+  assert.deepEqual(navReads, ['workspace-current'], 'context projection and section consumer share one read');
+  assert.deepEqual(watchStops, [['workspace-current', 'main']]);
+  assert.deepEqual(watchStarts, [['workspace-current', 'main']]);
+
+  releaseWs();
+  releaseMain();
+  releaseOther();
+  for (const dispose of fixture.disposers.reverse()) dispose();
+});

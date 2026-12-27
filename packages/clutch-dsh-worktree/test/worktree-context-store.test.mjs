@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { createWorktreeContextProjection } from '../lib/client/context/worktree-context-store.js';
-import { createWorktreeViewReader } from '../lib/client/view/worktree-view-read.js';
+import { createWorktreeViewReader, workspacePathChangeId } from '../lib/client/view/worktree-view-read.js';
 
 function snapshot(initial) {
   let value = initial;
@@ -675,4 +675,501 @@ test('preserves a normalized readiness error as retryable context state', async 
   assert.equal(projection.store.getSnapshot().error.retryable, true);
   assert.equal(projection.store.getSnapshot().error.code, 'WORKSPACE_NOT_GIT_REPOSITORY');
   projection.dispose();
+});
+
+test('changing current Workspace path invalidates viewReader and refreshes context without disrupting title renames or pending replays', async () => {
+  let branch = 'main';
+  const calls = { listBranches: 0, invalidated: [] };
+  const baseManager = {
+    async listWorktrees() {
+      return [];
+    },
+    async listBranches() {
+      calls.listBranches += 1;
+      return [currentBranch(branch)];
+    },
+    async listBindings() {
+      return [];
+    },
+  };
+  const baseReader = createWorktreeViewReader(baseManager);
+  const viewReader = {
+    ...baseReader,
+    invalidate(workspaceId, options) {
+      calls.invalidated.push(workspaceId);
+      return baseReader.invalidate(workspaceId, options);
+    },
+  };
+  const sessions = snapshot({ current: 's1', byId: { s1: {} } });
+  const workspaces = snapshot({
+    phase: 'ready',
+    items: [{ workspaceId: 'ws1', title: 'One', path: '/env-a', sessionIds: ['s1'] }],
+  });
+  const projection = createWorktreeContextProjection({
+    sessions,
+    workspaces,
+    viewReader,
+    storeFactory: createSnapshotStore,
+  });
+
+  // Initial load must not invalidate.
+  await projection.refresh();
+  assert.deepEqual(calls.invalidated, []);
+  assert.equal(calls.listBranches, 1);
+  assert.equal(projection.store.getSnapshot().value.label, 'main');
+
+  // Title-only rename must not invalidate or refresh.
+  workspaces.set({
+    phase: 'ready',
+    items: [{ workspaceId: 'ws1', title: 'Renamed', path: '/env-a', sessionIds: ['s1'] }],
+  });
+  await new Promise((resolve) => globalThis.setTimeout(resolve, 0));
+  assert.deepEqual(calls.invalidated, []);
+  assert.equal(calls.listBranches, 1);
+  assert.equal(projection.store.getSnapshot().workspaceTitle, 'Renamed');
+
+  // Pending replay with a changed or missing path must not invalidate or refresh.
+  branch = 'stale-pending';
+  workspaces.set({
+    phase: 'pending',
+    items: [{ workspaceId: 'ws1', title: 'Renamed', path: '/env-pending', sessionIds: ['s1'] }],
+  });
+  workspaces.set({
+    phase: 'pending',
+    items: [{ workspaceId: 'ws1', title: 'Renamed', sessionIds: ['s1'] }],
+  });
+  await new Promise((resolve) => globalThis.setTimeout(resolve, 0));
+  assert.deepEqual(calls.invalidated, []);
+  assert.equal(calls.listBranches, 1);
+
+  // Ready update with a changed environment path invalidates ws1 and refreshes context.
+  branch = 'env-b-branch';
+  workspaces.set({
+    phase: 'ready',
+    items: [{ workspaceId: 'ws1', title: 'Renamed', path: '/env-b', sessionIds: ['s1'] }],
+  });
+  await new Promise((resolve) => globalThis.setTimeout(resolve, 0));
+  await new Promise((resolve) => globalThis.setTimeout(resolve, 0));
+  assert.deepEqual(calls.invalidated, ['ws1']);
+  assert.equal(calls.listBranches, 2);
+  assert.equal(projection.store.getSnapshot().value.label, 'env-b-branch');
+
+  // Non-'pending' loading phase and session switch while pending must never invalidate.
+  calls.invalidated.length = 0;
+  branch = 'stale-loading';
+  workspaces.set({
+    phase: 'loading',
+    items: [{ workspaceId: 'ws1', title: 'Renamed', path: '/env-loading', sessionIds: ['s1', 's2'] }],
+  });
+  sessions.set({ current: 's2', byId: { s1: {}, s2: {} } });
+  await new Promise((resolve) => globalThis.setTimeout(resolve, 0));
+  assert.deepEqual(calls.invalidated, []);
+
+  // Ready undefined <-> string transitions invalidate and refresh context.
+  branch = 'env-undef-branch';
+  workspaces.set({
+    phase: 'ready',
+    items: [{ workspaceId: 'ws1', title: 'Renamed', sessionIds: ['s1', 's2'] }],
+  });
+  await new Promise((resolve) => globalThis.setTimeout(resolve, 0));
+  await new Promise((resolve) => globalThis.setTimeout(resolve, 0));
+  assert.deepEqual(calls.invalidated, ['ws1']);
+  assert.equal(projection.store.getSnapshot().value.label, 'env-undef-branch');
+
+  calls.invalidated.length = 0;
+  branch = 'env-c-branch';
+  workspaces.set({
+    phase: 'ready',
+    items: [{ workspaceId: 'ws1', title: 'Renamed', path: '/env-c', sessionIds: ['s1', 's2'] }],
+  });
+  await new Promise((resolve) => globalThis.setTimeout(resolve, 0));
+  await new Promise((resolve) => globalThis.setTimeout(resolve, 0));
+  assert.deepEqual(calls.invalidated, ['ws1']);
+  assert.equal(projection.store.getSnapshot().value.label, 'env-c-branch');
+  projection.dispose();
+  baseReader.dispose();
+});
+
+test('keeps confirmed Workspace path baseline untouched across pending snapshots and session switches', async () => {
+  const flush = async () => {
+    await new Promise((resolve) => globalThis.setTimeout(resolve, 0));
+    await new Promise((resolve) => globalThis.setTimeout(resolve, 0));
+  };
+  const createHarness = (initialItems, initialSession = 's1') => {
+    const branchByWorkspace = new Map(initialItems.map((item) => [item.workspaceId, `branch-${item.workspaceId}-a`]));
+    const calls = { listBranches: [], invalidated: [] };
+    const baseManager = {
+      async listWorktrees() {
+        return [];
+      },
+      async listBranches({ workspaceId }) {
+        calls.listBranches.push(workspaceId);
+        return [currentBranch(branchByWorkspace.get(workspaceId) ?? 'main')];
+      },
+      async listBindings() {
+        return [];
+      },
+    };
+    const baseReader = createWorktreeViewReader(baseManager);
+    const viewReader = {
+      ...baseReader,
+      invalidate(workspaceId, options) {
+        calls.invalidated.push([workspaceId, options?.changeId]);
+        return baseReader.invalidate(workspaceId, options);
+      },
+    };
+    const sessions = snapshot({ current: initialSession, byId: { s1: {}, s2: {} } });
+    const workspaces = snapshot({ phase: 'ready', items: initialItems });
+    const projection = createWorktreeContextProjection({
+      sessions,
+      workspaces,
+      viewReader,
+      storeFactory: createSnapshotStore,
+    });
+    return {
+      branchByWorkspace,
+      calls,
+      sessions,
+      workspaces,
+      projection,
+      dispose() {
+        projection.dispose();
+        baseReader.dispose();
+      },
+    };
+  };
+
+  // Case 1: ready('/a') -> loading('/b') + s1->s2 -> ready('/b') invalidates once on ready.
+  {
+    const h = createHarness([{ workspaceId: 'ws1', path: '/a', sessionIds: ['s1', 's2'] }]);
+    await h.projection.refresh();
+    h.calls.listBranches.length = 0;
+    h.calls.invalidated.length = 0;
+
+    h.branchByWorkspace.set('ws1', 'branch-ws1-b');
+    h.workspaces.set({ phase: 'loading', items: [{ workspaceId: 'ws1', path: '/b', sessionIds: ['s1', 's2'] }] });
+    h.sessions.set({ current: 's2', byId: { s1: {}, s2: {} } });
+    await flush();
+    assert.deepEqual(h.calls.invalidated, []);
+    assert.deepEqual(h.calls.listBranches, []);
+    assert.equal(h.projection.store.getSnapshot().value.label, 'branch-ws1-a');
+
+    h.workspaces.set({ phase: 'ready', items: [{ workspaceId: 'ws1', path: '/b', sessionIds: ['s1', 's2'] }] });
+    await flush();
+    assert.equal(h.calls.invalidated.length, 1);
+    assert.equal(h.calls.invalidated[0][0], 'ws1');
+    assert.equal(typeof h.calls.invalidated[0][1], 'string');
+    assert.deepEqual(h.calls.listBranches, ['ws1']);
+    assert.equal(h.projection.store.getSnapshot().sessionId, 's2');
+    assert.equal(h.projection.store.getSnapshot().value.label, 'branch-ws1-b');
+    h.dispose();
+  }
+
+  // Case 2: ready('/a') -> loading('/tmp') + s1->s2 -> ready('/a') causes zero spurious invalidation/RPC.
+  {
+    const h = createHarness([{ workspaceId: 'ws1', path: '/a', sessionIds: ['s1', 's2'] }]);
+    await h.projection.refresh();
+    h.calls.listBranches.length = 0;
+    h.calls.invalidated.length = 0;
+
+    h.branchByWorkspace.set('ws1', 'branch-ws1-tmp');
+    h.workspaces.set({ phase: 'loading', items: [{ workspaceId: 'ws1', path: '/tmp', sessionIds: ['s1', 's2'] }] });
+    h.sessions.set({ current: 's2', byId: { s1: {}, s2: {} } });
+    await flush();
+    assert.deepEqual(h.calls.invalidated, []);
+    assert.deepEqual(h.calls.listBranches, []);
+
+    h.workspaces.set({ phase: 'ready', items: [{ workspaceId: 'ws1', path: '/a', sessionIds: ['s1', 's2'] }] });
+    await flush();
+    assert.deepEqual(h.calls.invalidated, []);
+    assert.deepEqual(h.calls.listBranches, []);
+    assert.equal(h.projection.store.getSnapshot().sessionId, 's2');
+    assert.equal(h.projection.store.getSnapshot().value.label, 'branch-ws1-a');
+    h.dispose();
+  }
+
+  // Case 3: ready('/a') -> loading('/b') + external refresh() -> ready('/b') still invalidates on ready.
+  {
+    const h = createHarness([{ workspaceId: 'ws1', path: '/a', sessionIds: ['s1', 's2'] }]);
+    await h.projection.refresh();
+    h.calls.listBranches.length = 0;
+    h.calls.invalidated.length = 0;
+
+    h.branchByWorkspace.set('ws1', 'branch-ws1-b');
+    h.workspaces.set({ phase: 'loading', items: [{ workspaceId: 'ws1', path: '/b', sessionIds: ['s1', 's2'] }] });
+    await h.projection.refresh();
+    assert.deepEqual(h.calls.invalidated, []);
+    assert.deepEqual(h.calls.listBranches, []);
+    assert.equal(h.projection.store.getSnapshot().value.label, 'branch-ws1-a');
+
+    h.workspaces.set({ phase: 'ready', items: [{ workspaceId: 'ws1', path: '/b', sessionIds: ['s1', 's2'] }] });
+    await flush();
+    assert.equal(h.calls.invalidated.length, 1);
+    assert.equal(h.calls.invalidated[0][0], 'ws1');
+    assert.deepEqual(h.calls.listBranches, ['ws1']);
+    assert.equal(h.projection.store.getSnapshot().value.label, 'branch-ws1-b');
+    h.dispose();
+  }
+
+  // Case 4: ready(ws1, '/a') -> loading(ws2, '/x') -> ready(ws2, '/x') establishes baseline so ready(ws2, '/y') invalidates.
+  {
+    const h = createHarness([
+      { workspaceId: 'ws1', path: '/a', sessionIds: ['s1'] },
+      { workspaceId: 'ws2', path: '/x', sessionIds: ['s2'] },
+    ]);
+    await h.projection.refresh();
+    h.calls.listBranches.length = 0;
+    h.calls.invalidated.length = 0;
+
+    h.branchByWorkspace.set('ws2', 'branch-ws2-x');
+    h.workspaces.set({
+      phase: 'loading',
+      items: [
+        { workspaceId: 'ws1', path: '/a', sessionIds: ['s1'] },
+        { workspaceId: 'ws2', path: '/x', sessionIds: ['s2'] },
+      ],
+    });
+    h.sessions.set({ current: 's2', byId: { s1: {}, s2: {} } });
+    await flush();
+    assert.deepEqual(h.calls.invalidated, []);
+    assert.deepEqual(h.calls.listBranches, ['ws2']);
+    assert.equal(h.projection.store.getSnapshot().value.label, 'branch-ws2-x');
+
+    h.calls.listBranches.length = 0;
+    h.workspaces.set({
+      phase: 'ready',
+      items: [
+        { workspaceId: 'ws1', path: '/a', sessionIds: ['s1'] },
+        { workspaceId: 'ws2', path: '/x', sessionIds: ['s2'] },
+      ],
+    });
+    await flush();
+    assert.deepEqual(h.calls.invalidated, []);
+    assert.deepEqual(h.calls.listBranches, []);
+
+    h.branchByWorkspace.set('ws2', 'branch-ws2-y');
+    h.workspaces.set({
+      phase: 'ready',
+      items: [
+        { workspaceId: 'ws1', path: '/a', sessionIds: ['s1'] },
+        { workspaceId: 'ws2', path: '/y', sessionIds: ['s2'] },
+      ],
+    });
+    await flush();
+    assert.equal(h.calls.invalidated.length, 1);
+    assert.equal(h.calls.invalidated[0][0], 'ws2');
+    assert.deepEqual(h.calls.listBranches, ['ws2']);
+    assert.equal(h.projection.store.getSnapshot().value.label, 'branch-ws2-y');
+
+    // Clearing current workspace when ready clears the confirmed baseline.
+    h.calls.invalidated.length = 0;
+    h.calls.listBranches.length = 0;
+    h.sessions.set({ current: undefined, byId: {} });
+    h.workspaces.set({ phase: 'ready', items: [] });
+    await flush();
+    assert.deepEqual(h.calls.invalidated, []);
+
+    h.branchByWorkspace.set('ws2', 'branch-ws2-z');
+    h.sessions.set({ current: 's2', byId: { s2: {} } });
+    h.workspaces.set({ phase: 'ready', items: [{ workspaceId: 'ws2', path: '/z', sessionIds: ['s2'] }] });
+    await flush();
+    assert.deepEqual(h.calls.invalidated, []);
+    assert.deepEqual(h.calls.listBranches, []);
+    assert.equal(h.projection.store.getSnapshot().value.label, 'branch-ws2-y');
+    h.dispose();
+  }
+
+  // Case 5: ready([ws1('/a'), ws2('/x')]) -> loading([ws1('/a'), ws2('/y')]) + switch to ws2 -> ready([ws1('/a'), ws2('/y')]).
+  {
+    const h = createHarness([
+      { workspaceId: 'ws1', path: '/a', sessionIds: ['s1'] },
+      { workspaceId: 'ws2', path: '/x', sessionIds: ['s2'] },
+    ]);
+    await h.projection.refresh();
+    h.calls.listBranches.length = 0;
+    h.calls.invalidated.length = 0;
+
+    h.branchByWorkspace.set('ws2', 'branch-ws2-stale-loading');
+    h.workspaces.set({
+      phase: 'loading',
+      items: [
+        { workspaceId: 'ws1', path: '/a', sessionIds: ['s1'] },
+        { workspaceId: 'ws2', path: '/y', sessionIds: ['s2'] },
+      ],
+    });
+    h.sessions.set({ current: 's2', byId: { s1: {}, s2: {} } });
+    await flush();
+    assert.deepEqual(h.calls.invalidated, []);
+    assert.deepEqual(h.calls.listBranches, ['ws2']);
+    assert.equal(h.projection.store.getSnapshot().value.label, 'branch-ws2-stale-loading');
+
+    h.calls.listBranches.length = 0;
+    h.branchByWorkspace.set('ws2', 'branch-ws2-y');
+    const readyWs2 = { workspaceId: 'ws2', path: '/y', sessionIds: ['s2'] };
+    h.workspaces.set({
+      phase: 'ready',
+      items: [
+        { workspaceId: 'ws1', path: '/a', sessionIds: ['s1'] },
+        readyWs2,
+      ],
+    });
+    await flush();
+    assert.deepEqual(h.calls.invalidated, [['ws2', workspacePathChangeId(readyWs2, 'ws2')]]);
+    assert.deepEqual(h.calls.listBranches, ['ws2']);
+    assert.equal(h.projection.store.getSnapshot().sessionId, 's2');
+    assert.equal(h.projection.store.getSnapshot().value.label, 'branch-ws2-y');
+    h.dispose();
+  }
+
+  // Case 6: pending([]) -> pending([ws1('/a')]) -> ready([ws1('/b')]) invalidates once; ready([ws1('/a')]) does not.
+  {
+    const h = createHarness([]);
+    h.workspaces.set({ phase: 'pending', items: [] });
+    await h.projection.refresh();
+    h.calls.listBranches.length = 0;
+    h.calls.invalidated.length = 0;
+
+    h.branchByWorkspace.set('ws1', 'branch-ws1-a');
+    h.workspaces.set({
+      phase: 'pending',
+      items: [{ workspaceId: 'ws1', path: '/a', sessionIds: ['s1'] }],
+    });
+    await flush();
+    assert.deepEqual(h.calls.invalidated, []);
+    assert.deepEqual(h.calls.listBranches, ['ws1']);
+    assert.equal(h.projection.store.getSnapshot().value.label, 'branch-ws1-a');
+
+    h.calls.listBranches.length = 0;
+    h.branchByWorkspace.set('ws1', 'branch-ws1-b');
+    const readyWs1 = { workspaceId: 'ws1', path: '/b', sessionIds: ['s1'] };
+    h.workspaces.set({ phase: 'ready', items: [readyWs1] });
+    await flush();
+    assert.deepEqual(h.calls.invalidated, [['ws1', workspacePathChangeId(readyWs1, 'ws1')]]);
+    assert.deepEqual(h.calls.listBranches, ['ws1']);
+    assert.equal(h.projection.store.getSnapshot().value.label, 'branch-ws1-b');
+    h.dispose();
+  }
+  {
+    const h = createHarness([]);
+    h.workspaces.set({ phase: 'pending', items: [] });
+    await h.projection.refresh();
+    h.calls.listBranches.length = 0;
+    h.calls.invalidated.length = 0;
+
+    h.branchByWorkspace.set('ws1', 'branch-ws1-a');
+    h.workspaces.set({
+      phase: 'pending',
+      items: [{ workspaceId: 'ws1', path: '/a', sessionIds: ['s1'] }],
+    });
+    await flush();
+    assert.deepEqual(h.calls.invalidated, []);
+    assert.deepEqual(h.calls.listBranches, ['ws1']);
+
+    h.calls.listBranches.length = 0;
+    h.branchByWorkspace.set('ws1', 'should-not-read');
+    h.workspaces.set({
+      phase: 'ready',
+      items: [{ workspaceId: 'ws1', path: '/a', sessionIds: ['s1'] }],
+    });
+    await flush();
+    assert.deepEqual(h.calls.invalidated, []);
+    assert.deepEqual(h.calls.listBranches, []);
+    assert.equal(h.projection.store.getSnapshot().value.label, 'branch-ws1-a');
+    h.dispose();
+  }
+
+  // Case 7: non-current Workspace path change marks it stale without refreshing Context or issuing RPC until selected.
+  {
+    const h = createHarness([
+      { workspaceId: 'ws1', path: '/a', sessionIds: ['s1'] },
+      { workspaceId: 'ws2', path: '/x', sessionIds: ['s2'] },
+    ]);
+    await h.projection.refresh();
+    h.calls.listBranches.length = 0;
+    h.calls.invalidated.length = 0;
+
+    h.branchByWorkspace.set('ws2', 'branch-ws2-y');
+    const changedWs2 = { workspaceId: 'ws2', path: '/y', sessionIds: ['s2'] };
+    h.workspaces.set({
+      phase: 'ready',
+      items: [
+        { workspaceId: 'ws1', path: '/a', sessionIds: ['s1'] },
+        changedWs2,
+      ],
+    });
+    await flush();
+    assert.deepEqual(h.calls.invalidated, [['ws2', workspacePathChangeId(changedWs2, 'ws2')]]);
+    assert.deepEqual(h.calls.listBranches, []);
+    assert.equal(h.projection.store.getSnapshot().workspaceId, 'ws1');
+    assert.equal(h.projection.store.getSnapshot().value.label, 'branch-ws1-a');
+
+    h.calls.invalidated.length = 0;
+    h.sessions.set({ current: 's2', byId: { s1: {}, s2: {} } });
+    await flush();
+    assert.deepEqual(h.calls.invalidated, []);
+    assert.deepEqual(h.calls.listBranches, ['ws2']);
+    assert.equal(h.projection.store.getSnapshot().workspaceId, 'ws2');
+    assert.equal(h.projection.store.getSnapshot().value.label, 'branch-ws2-y');
+    h.dispose();
+  }
+});
+
+test('forwards settled Workspace path changes via onWorkspacePathChange with matching changeId', async () => {
+  const flush = async () => {
+    await new Promise((resolve) => globalThis.setTimeout(resolve, 0));
+    await new Promise((resolve) => globalThis.setTimeout(resolve, 0));
+  };
+  const forwarded = [];
+  const reads = [];
+  const sessions = snapshot({ current: 's1', byId: { s1: {}, s2: {} } });
+  const workspaces = snapshot({
+    phase: 'ready',
+    items: [
+      { workspaceId: 'ws1', path: '/a', sessionIds: ['s1'] },
+      { workspaceId: 'ws2', path: '/x', sessionIds: ['s2'] },
+    ],
+  });
+  const baseReader = createWorktreeViewReader({
+    async listWorktrees() { return []; },
+    async listBranches({ workspaceId }) {
+      reads.push(workspaceId);
+      return [currentBranch(`branch-${workspaceId}`)];
+    },
+    async listBindings() { return []; },
+  });
+  const projection = createWorktreeContextProjection({
+    sessions,
+    workspaces,
+    viewReader: baseReader,
+    storeFactory: createSnapshotStore,
+    onWorkspacePathChange: (workspaceId, changeId) => {
+      forwarded.push([workspaceId, changeId]);
+    },
+  });
+
+  await projection.refresh();
+  reads.length = 0;
+
+  workspaces.set({
+    phase: 'pending',
+    items: [
+      { workspaceId: 'ws1', path: '/pending', sessionIds: ['s1'] },
+      { workspaceId: 'ws2', path: '/ws2-pending', sessionIds: ['s2'] },
+    ],
+  });
+  await flush();
+  assert.deepEqual(forwarded, []);
+  assert.deepEqual(reads, []);
+
+  const readyWs1 = { workspaceId: 'ws1', path: '/b', sessionIds: ['s1'] };
+  const readyWs2 = { workspaceId: 'ws2', path: '/y', sessionIds: ['s2'] };
+  workspaces.set({ phase: 'ready', items: [readyWs1, readyWs2] });
+  await flush();
+  assert.deepEqual(forwarded, [
+    ['ws1', workspacePathChangeId(readyWs1, 'ws1')],
+    ['ws2', workspacePathChangeId(readyWs2, 'ws2')],
+  ]);
+  assert.deepEqual(reads, ['ws1'], 'header context only reads the current Workspace');
+  projection.dispose();
+  baseReader.dispose();
 });
