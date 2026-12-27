@@ -171,9 +171,9 @@ test(`rc.1 Forge ${hold} with ${first} loaded first`, async (t) => {
   const root = process.env.DSH_NATIVE_SOURCE;
   if (!root) return t.skip('Set DSH_NATIVE_SOURCE to exercise Forge inbox holds.');
   const { ctx, requests, capture, createUserMessage, SessionId } = await loopFixture(t, 'native');
-  const forge = path.join(root, 'packages/experimental/client-ui-forge/lib');
-  const { ForgePanelController } = await import(pathToFileURL(path.join(forge, 'index.js')).href);
-  const { WorktreeCreations } = await import(pathToFileURL(path.join(forge, 'types/worktree.js')).href);
+  const worktreePkg = path.join(root, 'packages/experimental/worktree/lib');
+  const { WorktreeService } = await import(pathToFileURL(path.join(worktreePkg, 'index.js')).href);
+  const { WorktreeCreations } = await import(pathToFileURL(path.join(worktreePkg, 'types/session-worktree.js')).href);
   const sessionId = SessionId('held');
   const creating = hold.endsWith('creation');
   const healthy = hold.startsWith('healthy');
@@ -181,15 +181,28 @@ test(`rc.1 Forge ${hold} with ${first} loaded first`, async (t) => {
   const state = { request: { from: null, name: 'test' }, created: creating ? null : { path: '/checkout' }, locked: false };
   let checked = 0;
   let creations;
+  const lifetime = new globalThis.AbortController();
+  t.after(() => lifetime.abort());
   const installForge = () => {
-    creations = new WorktreeCreations(ctx, { stateOf: () => state }, 'test', () => {});
-    const panel = {
-      creations, worktreeState: () => state,
-      home: { workingDirectory: { get: () => '/checkout' } },
-      missingFor: async () => { checked++; return healthy ? null : { path: '/checkout' }; },
+    const states = { stateOf: () => state };
+    creations = new WorktreeCreations(
+      ctx,
+      {
+        create: async () => { throw new Error('creation pending'); },
+        restore: async () => { throw new Error('unexpected restore'); },
+      },
+      states,
+      'test',
+      () => {},
+    );
+    const service = {
+      creations,
+      sessionStates: states,
+      ctx: { workingDirectory: { get: () => '/checkout' } },
+      checkMissing: async () => { checked++; return healthy ? null : { branchExists: true }; },
     };
     ctx.on('agent/inbox/inserted', ({ agent, message }) => {
-      ForgePanelController.prototype.holdTurn.call(panel, agent, message);
+      WorktreeService.prototype.holdTurn.call(service, agent, message, lifetime.signal);
     });
   };
   if (first === 'forge') installForge();

@@ -7,9 +7,66 @@ import { promisify } from 'node:util'
 import { createLiveSession } from '__DSH_SOURCE__/packages/test-support/agent-loop-testkit/src/session-fixtures.ts'
 import { appendPluginRecord } from '__DSH_SOURCE__/packages/core/session-store/src/index.ts'
 import { SessionId } from '__DSH_SOURCE__/packages/core/session/src/index.ts'
-import { bench, testAgent, follow, sendPrompt } from '__DSH_SOURCE__/packages/experimental/client-ui-forge/tests/harness.ts'
-import { WORKTREE_RECORD } from '__DSH_SOURCE__/packages/experimental/client-ui-forge/src/worktree.ts'
+import { bench, testAgent, sendPrompt } from '__DSH_SOURCE__/packages/experimental/client-ui-forge/tests/harness.ts'
+// DSH 0.4.0-rc.1 sessionWorktree projection folds both plugin:worktree/request
+// and plugin:client-ui-forge/worktree (earlier-release record name).
+const WORKTREE_RECORD = 'plugin:client-ui-forge/worktree'
 import * as Jsonl from '__DSH_SOURCE__/packages/session/session-persistence-jsonl/src/index.ts'
+
+interface WorktreeStateView {
+  readonly created: unknown
+  readonly creation: unknown
+  readonly failure: unknown
+  readonly waiting: string | null
+}
+
+function attachHoldTurn(ctx: {
+  on(event: string, listener: (payload: { agent: unknown; message: unknown }) => void): () => void
+  worktrees: { holdTurn(agent: unknown, message: unknown, signal: AbortSignal): void }
+}) {
+  const lifetime = new AbortController()
+  const off = ctx.on('agent/inbox/inserted', ({ agent, message }) => {
+    ctx.worktrees.holdTurn(agent, message, lifetime.signal)
+  })
+  return () => {
+    lifetime.abort()
+    off()
+  }
+}
+
+function watchWorktreeState(
+  ctx: {
+    on(event: string, listener: (changed: unknown) => void): () => void
+    worktrees: { sessionState(session: unknown): WorktreeStateView }
+  },
+  session: unknown,
+) {
+  let current = ctx.worktrees.sessionState(session)
+  const waiters = new Set<() => void>()
+  const off = ctx.on('worktree/session-changed', (changed) => {
+    if (changed !== session) return
+    current = ctx.worktrees.sessionState(session)
+    for (const wake of [...waiters]) wake()
+  })
+  return {
+    until(predicate: (state: WorktreeStateView) => boolean): Promise<WorktreeStateView> {
+      current = ctx.worktrees.sessionState(session)
+      if (predicate(current)) return Promise.resolve(current)
+      return new Promise((resolve) => {
+        const wake = () => {
+          if (!predicate(current)) return
+          waiters.delete(wake)
+          resolve(current)
+        }
+        waiters.add(wake)
+      })
+    },
+    stop() {
+      waiters.clear()
+      off()
+    },
+  }
+}
 
 const execute = promisify(execFile)
 const cleanups: (() => Promise<unknown>)[] = []
@@ -55,7 +112,7 @@ async function fixture(pool = '.agents/worktrees/clutch') {
 for (const pool of ['.agents/clutch-worktrees', '.agents/worktrees/clutch']) {
   it(`official label survives producer disposal and cold replay: ${pool}`, async () => {
     const f = await fixture(pool)
-    expect(f.ctx.sessionProjections.snapshot(f.session).values.forgeWorktree).toEqual(f.record)
+    expect(f.ctx.sessionProjections.snapshot(f.session).values.sessionWorktree).toEqual(f.record)
     await f.ctx.fiber.dispose()
     const cold = await bench(f.repo, {}, { worktrees: true })
     cleanups.push(() => cold.ctx.fiber.dispose())
@@ -68,20 +125,20 @@ for (const pool of ['.agents/clutch-worktrees', '.agents/worktrees/clutch']) {
     cold.ctx.sessions.announce(session)
     const agent = testAgent(cold.ctx, session)
     await cold.ctx.agents.register(agent)
-    expect(cold.ctx.sessionProjections.snapshot(session).values.forgeWorktree).toEqual(f.record)
+    expect(cold.ctx.sessionProjections.snapshot(session).values.sessionWorktree).toEqual(f.record)
     expect(cold.ctx.workingDirectory.get(session)).toBe(f.record.path)
     await rename(f.record.path, f.record.path + '-retained')
     if (pool === '.agents/clutch-worktrees') {
       await expect(cold.ctx.forgePanel.restoreWorktree(session, signal)).rejects.toThrow('configured pool')
-      await cold.ctx.forgePanel.continueInProject(session, signal)
+      await cold.ctx.worktrees.continueInProject(agent, signal)
       expect(cold.ctx.workingDirectory.get(session)).toBe(f.repo)
-      expect(cold.ctx.sessionProjections.snapshot(session).values.forgeWorktree).toBeNull()
+      expect(cold.ctx.sessionProjections.snapshot(session).values.sessionWorktree).toBeNull()
     } else {
       await cold.ctx.forgePanel.restoreWorktree(session, signal)
       expect(await git(f.record.path, 'branch', '--show-current')).toBe('feature/probe')
       expect(await git(f.record.path, 'rev-parse', 'HEAD')).toBe(f.record.baseCommit)
-      expect(cold.ctx.sessionProjections.snapshot(session).values.forgeWorktree).toEqual(f.record)
-      expect(cold.worktreeStates.stateOf(session).restoring).toBe(false)
+      expect(cold.ctx.sessionProjections.snapshot(session).values.sessionWorktree).toEqual(f.record)
+      expect(cold.ctx.worktrees.sessionState(session).restoration).toBeNull()
     }
   })
 }
@@ -103,14 +160,15 @@ it('two new Sessions share an official record; each held message needs its own r
   await f.ctx.workingDirectory.set(agent, f.record.path, signal)
   appendPluginRecord(second, WORKTREE_RECORD, { action: 'request', from: f.record.from })
   appendPluginRecord(second, WORKTREE_RECORD, { action: 'created', worktree: f.record })
-  expect(f.ctx.sessionProjections.snapshot(second).values.forgeWorktree).toEqual(f.record)
+  expect(f.ctx.sessionProjections.snapshot(second).values.sessionWorktree).toEqual(f.record)
   await rename(f.record.path, f.record.path + '-retained')
-  const a = follow(f.ctx, f.session)
-  const b = follow(f.ctx, second)
+  cleanups.push(attachHoldTurn(f.ctx))
+  const a = watchWorktreeState(f.ctx, f.session)
+  const b = watchWorktreeState(f.ctx, second)
   cleanups.push(a.stop, b.stop)
   sendPrompt(f.agent, 'resume A')
   sendPrompt(agent, 'resume B')
-  await Promise.all([a.until(s => s.worktree.waiting === 'restoration'), b.until(s => s.worktree.waiting === 'restoration')])
+  await Promise.all([a.until(s => s.waiting === 'restoration'), b.until(s => s.waiting === 'restoration')])
   await f.ctx.forgePanel.restoreWorktree(f.session, signal)
   await f.agent.whenIdle()
   expect(f.agent.wakes).toBe(1)
@@ -128,11 +186,12 @@ it('cwd must be entered before recording request to avoid a pending official cre
   await f.ctx.agents.register(agent)
   appendPluginRecord(session, WORKTREE_RECORD, { action: 'request', from: 'main' })
   await f.ctx.workingDirectory.set(agent, f.record.path, signal)
+  cleanups.push(attachHoldTurn(f.ctx))
   sendPrompt(agent, 'exercise pending request')
-  const stream = follow(f.ctx, session)
+  const stream = watchWorktreeState(f.ctx, session)
   cleanups.push(stream.stop)
-  const observed = await stream.until(s => s.worktree.creation !== null || s.worktree.created !== null || s.worktree.failure !== null)
-  expect(observed.worktree.creation !== null || observed.worktree.created !== null || observed.worktree.failure !== null).toBe(true)
+  const observed = await stream.until(s => s.creation !== null || s.created !== null || s.failure !== null)
+  expect(observed.creation !== null || observed.created !== null || observed.failure !== null).toBe(true)
   agent.cancel({ kind: 'disposed' })
   await agent.whenIdle()
 })
@@ -155,7 +214,7 @@ it('subdirectory Workspace restores with checkout-root facts, but Continue in Pr
   await rename(f.record.path, f.record.path + '-retained')
   await f.ctx.forgePanel.restoreWorktree(session, signal)
   expect(await f.ctx.workingDirectory.ensure(agent)).toBe(selected)
-  await f.ctx.forgePanel.continueInProject(session, signal)
+  await f.ctx.worktrees.continueInProject(agent, signal)
   expect(f.ctx.workingDirectory.get(session)).toBe(f.repo)
   expect(session.header.cwd).toBe(original)
 })

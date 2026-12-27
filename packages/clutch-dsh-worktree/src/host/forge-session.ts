@@ -25,7 +25,12 @@ export interface ForgeAgent {
 }
 
 const RECORD = 'plugin:client-ui-forge/worktree';
-const WORKTREE_RECORDS = new Set([RECORD, 'plugin:worktree/request', 'plugin:worktree/created']);
+const WORKTREE_RECORDS = new Set([
+  RECORD,
+  'plugin:worktree/request',
+  'plugin:worktree/created',
+  'plugin:worktree/entered',
+]);
 
 interface PluginRecordHelpers {
   appendPluginRecord(session: ForgeSession, type: string, data: unknown): unknown;
