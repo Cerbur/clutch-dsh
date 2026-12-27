@@ -86,7 +86,7 @@ Cordis peer 为 `^4.3.0`。本地 checkout 和 npm 安装均无需桥接包。
 
 ~~~bash
 npm init -y
-npm install --ignore-scripts --no-audit --no-fund @deepseek-ai/dsh-session-store@0.3.0-rc.1 @deepseek-ai/dsh-session-data@0.3.0-rc.1 @deepseek-ai/dsh-app-boot@0.3.0-rc.1 @deepseek-ai/dsh-subprocess@0.3.0-rc.1
+npm install --ignore-scripts --no-audit --no-fund @deepseek-ai/dsh-session-store@0.4.0-rc.1 @deepseek-ai/dsh-session-data@0.4.0-rc.1 @deepseek-ai/dsh-app-boot@0.4.0-rc.1 @deepseek-ai/dsh-subprocess@0.4.0-rc.1
 # From this package
 node --expose-internals test/manual/forge-session-upstream.mjs /absolute/path/to/isolated/install/package.json linked
 node --expose-internals test/manual/forge-session-upstream.mjs /absolute/path/to/isolated/install/package.json npm
@@ -166,7 +166,7 @@ React 和 jsdom，验证优先级替换、退出恢复、折叠、声明重建�
 DSH_NATIVE_SOURCE=/absolute/path/to/deepseek-harness PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs node test/manual/sidebar-scroll-layout.mjs
 ```
 
-使用已经安装的 Playwright 与 Chromium；脚本不下载浏览器。它读取本包 CSS、已安装 0.3.0-rc.1
+使用已经安装的 Playwright 与 Chromium；脚本不下载浏览器。它读取本包 CSS、已安装 0.4.0-rc.1
 原生 Sidebar/Workspace CSS、源码 checkout 的原生 scrollbar 皮肤和真实 handoff 实现，
 检查 200/280/400px 宽度、空/短/长列表、3px/5px 滚动条宽度、行边缘、稳定 gutter、
 quietBars 皮肤继承、滚动交接及无 hook 兼容布局。可设置 `SCREENSHOT_DIR` 保存截图。
@@ -312,13 +312,13 @@ ELECTRON_RUN_AS_NODE=1 '/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSe
 导入 smoke 不代表完整 Desktop GUI 已部署或验证。诊断结果见
 [Desktop 本地构建诊断](plans/2026-10-13-desktop-local-build.md)。
 
-针对 `dsh-v0.3.0-rc.1` 的兼容性 smoke test 使用隔离 DSH Home，避免读写默认用户配置。先在 clutch-dsh 根目录构建插件，再从该 tag 的 DSH 源码根目录安装并启动：
+针对 `dsh-v0.4.0-rc.1` 的兼容性 smoke test 使用隔离 DSH Home，避免读写默认用户配置。先在 clutch-dsh 根目录构建插件，再从该 tag 的 DSH 源码根目录安装并启动：
 
 ```bash
 # From the clutch-dsh workspace root
 pnpm --filter @cerbur/clutch-dsh-worktree build
 
-# From the dsh-v0.3.0-rc.1 checkout root
+# From the dsh-v0.4.0-rc.1 checkout root
 export DSH_HOME="$HOME/.dsh-test"
 pnpm dsh plugin --profile web add /path/to/clutch-dsh/packages/clutch-dsh-worktree
 pnpm dsh web --port 3088 --no-open
@@ -397,7 +397,7 @@ provider opt-in 隔离、其他插件不变及不确定回报的 wire 重试字�
 launcher 的 `--patch` 必须在 Web app 的 `--port` 前，且 config 覆盖需保留 dshHome。
 每次重载后使用新派发任务验证回报；旧进程的 token/目标不会恢复。
 
-Agent 来源投递的原生数据 factory 直接依赖 `@deepseek-ai/dsh-llm`（peer 与开发依赖均为 `>=0.3.0-rc.1`），
+Agent 来源投递的原生数据 factory 直接依赖 `@deepseek-ai/dsh-llm`（peer 与开发依赖均为 `>=0.4.0-rc.1`），
 避免借用偶然存在的传递依赖，也不导入原生 Session/subagent 服务的 Context 类型图污染 Client。
 锁文件只在本包 importer 添加既有 llm snapshot 引用，不升级其他 graph。
 
@@ -679,7 +679,7 @@ description:
 
 ## 原生 Session 目录能力验证
 
-生产依赖与类型验证最低 graph 为 `0.3.0-rc.1`，旧版本只保留为显式 legacy 测试 fixture。新建 Worktree Session 还要求
+生产依赖与类型验证最低 graph 为 `0.4.0-rc.1`；旧版本测试别名已移除。新建 Worktree Session 还要求
 原生 workingDirectory 服务，以及 Session 创建的 workspaceId 输入。不能仅按 semver 推断
 该 capability 已加载；缺失时新创建流程显式失败，不自动更改权限或 header cwd。
 

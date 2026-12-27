@@ -104,7 +104,7 @@ DSH 仍登记但根目录已消失的 Workspace 同样只降级读取：Worktree
 
 核心 Host 在独立的 Cordis 注入作用域中装配原生 Session 目录端口，以及需要 llm 的 Dashboard 基线派发端口。Agent 工具在所需服务就绪后通过动态 import 加载，由单独的子作用域拥有命令、监听器、偏好订阅及已有 Agent 上的注册。导入或注册失败时回收该作用域，设置读取会同时返回内存中的诊断和磁盘偏好。卸载期间结束的导入不能重新注册。
 
-**DSH 0.3.0-rc.1 工具准入**。原生循环先同步捕获 ToolStep，随后组装提示词。
+**DSH 0.4.0-rc.1 工具准入**。原生循环先同步捕获 ToolStep，随后组装提示词。
 插件为每个 Agent 建立独立的 AgentToolRegistry，先注册全部定义，再由 scoped.tools.include
 接入宿主选定的根。插件在 `agent/created` 及加载已有 Agent 时探测归属，通过 set 仅对该 Agent 开放已授权工具。
 rc.1 的创建和 fork 都在 Agent 创建后才附加 Workspace 成员关系。作用域尚未确定或刷新尚未完成时，
@@ -716,6 +716,9 @@ Workspace 移除也退休 guard 与 reader，避免同 ID 重现接受旧回调�
 虚拟关系按完成读取的 Workspace 同步，保留其他 Workspace 的关系。
 同步打开 Session 的 ready 提交前先结束该请求的 pending 标记，确保 flushSync 内执行的
 effect 能同步全部新增和移除关系，而不依赖下一次渲染。
+在 DSH `0.4.0-rc.1` 上，已就绪（`ready`）快照中的 `WorkspaceView.path` 环境目录变更
+通过快照作用域的 `workspacePathChangeId` 仅失效受影响 Workspace，并在 Surface、Context
+投影与活跃 Session 面板资源（同时重启该 Workspace 活跃的 `'main'` Git 监听）之间共享同一次读取。
 旧全量注入接口、展开状态及排序清理仍需已确认的完整快照。pending 原生列表在 browser projection 中保留
 已有 Workspace/Session 行及 pending 标记，不修改原始列表。此实现更新历史计划的整批
 首屏读取方式，历史计划保持只读。
