@@ -381,6 +381,31 @@ export async function statusRenderers() {
         true,
       );
     },
+    sessionGroup(props) {
+      return h.render(
+        'sessionGroup',
+        () =>
+          row.WorktreeSessionGroup({
+            t,
+            groupKey: 'ws:main',
+            workspaceId: 'ws',
+            expanded: true,
+            actionPending: false,
+            sessionPresentations: {},
+            onToggleExpanded() {},
+            onStartDrag() {},
+            onHoverDrag() {},
+            onClearDrag() {},
+            onFinishDrag() {},
+            onCommitDrag() {},
+            onOpen() {},
+            onRename() {},
+            onArchive() {},
+            ...props,
+          }),
+        true,
+      );
+    },
   };
 }
 

@@ -14,7 +14,10 @@ import process from 'node:process';
 import { forgeRows, forgePlugins } from './fixtures/forge-inventory.mjs';
 import { pathToFileURL } from 'node:url';
 import { createWorktreeManager } from '../lib/manage/index.js';
+import { assertSessionMatchesWorkspace, resolveWorktreeWorkspaceRecord } from '../lib/manage/manager-support.js';
+import { readSessionHead } from '../lib/manage/manager-sessions.js';
 import { WorktreeRemoteService } from '../lib/host/service.js';
+import { authorize, defaultBase } from '../lib/tool/context.js';
 import { canOpenNativeChanges } from '../lib/host/native-changes.js';
 import { DshHostReadAdapter } from '../lib/host/dsh-read-adapter.js';
 import { createWorktreeSessionCreation } from '../lib/host/session-creation.js';
@@ -124,6 +127,28 @@ test('Forge initialization rejects branch drift and never backfills existing rec
   const before = f.session.snapshotEvents();
   await assert.rejects(f.initialize, /new, unstarted Session/);
   assert.deepEqual(f.session.snapshotEvents(), before);
+
+  for (const [recordType, payload] of [
+    ['plugin:worktree/request', { action: 'cancel' }],
+    ['plugin:worktree/created', {
+      path: f.record.absolutePath,
+      branch: f.record.branch,
+      baseCommit: f.record.baseCommit,
+      repositoryRoot: f.workspace,
+    }],
+    ['plugin:worktree/entered', {
+      path: f.record.absolutePath,
+      branch: f.record.branch,
+      baseCommit: f.record.baseCommit,
+      repositoryRoot: f.workspace,
+    }],
+  ]) {
+    const native = await forgeFixture(t);
+    appendPluginRecord(native.session, recordType, payload);
+    const snapshot = native.session.snapshotEvents();
+    await assert.rejects(native.initialize, /new, unstarted Session/);
+    assert.deepEqual(native.session.snapshotEvents(), snapshot);
+  }
 });
 
 for (const cancel of ['Stop', 'caller', 'manager unload']) test(`binding readiness releases maintenance on ${cancel} while inventory is stalled`, { timeout: 5000 }, async (t) => {
@@ -347,9 +372,14 @@ async function fixture(t, nested = false) {
   git('add', '.');
   git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'initial');
   const actors = new Map();
-  const workspaceView = { id: 'ws', path: workspace, sessionIds: [] };
+  const workspaceView = { id: 'ws', defaultEnvironmentId: 'env_ws', sessionIds: [] };
+  const envRoots = new Map([['env_ws', workspace]]);
   const native = {
-    workspaceRegistry: { get: () => workspaceView, list: () => [workspaceView] },
+    workspaceRegistry: {
+      get: () => workspaceView,
+      list: () => [workspaceView],
+      environments: { mainDirectory: (id) => envRoots.get(id) ?? '' },
+    },
     sessions: { get: (id) => actors.get(id), list: () => [...actors.values()] },
     sessionPersistence: { list: async () => [] },
     workingDirectory: { get: (session) => session.effectiveCwd ?? session.header.cwd },
@@ -554,7 +584,10 @@ test('cold effective-directory observations are authoritative and always release
   let disposed = 0;
   let value = '/repo/.agents/clutch-worktrees/wt';
   const native = {
-    workspaceRegistry: { list: () => [{ id: 'ws', path: '/repo', sessionIds: ['cold'] }] },
+    workspaceRegistry: {
+      list: () => [{ id: 'ws', defaultEnvironmentId: 'env_ws', sessionIds: ['cold'] }],
+      environments: { mainDirectory: () => '/repo' },
+    },
     sessions: { get: () => undefined, list: () => [] },
     sessionPersistence: { list: async () => [{ id: 'cold', cwd: '/repo' }] },
     workingDirectory: { get: () => assert.fail('cold reads must not activate an Agent') },
@@ -719,7 +752,7 @@ test('legacy active binding supplies missing membership for runtime cwd and HEAD
   f.actors.get('legacy').effectiveCwd = f.workspace;
   await assert.rejects(f.manager.resolveRuntimeCwd(input), { code: 'SESSION_CWD_MISMATCH' });
   f.actors.get('legacy').effectiveCwd = f.record.absolutePath;
-  const other = { id: 'other', path: f.home, sessionIds: ['legacy'] };
+  const other = { id: 'other', defaultEnvironmentId: 'env_other', sessionIds: ['legacy'] };
   f.native.workspaceRegistry.list = () => [f.native.workspaceRegistry.get(), other];
   await assert.rejects(f.manager.resolveRuntimeCwd(input), { code: 'SESSION_CWD_MISMATCH' });
   await assert.rejects(f.manager.readSessionHead(input), { code: 'SESSION_CWD_MISMATCH' });
@@ -938,4 +971,236 @@ test('deployed native directory service preserves sandbox mode and scopes the na
   const aborted = new AbortController(); aborted.abort();
   await assert.rejects(port.enterWorkingDirectory(id, f.workspace, aborted.signal));
   assert.equal(ctx.workingDirectory.get(session), f.record.absolutePath);
+});
+
+test('unresolvable Workspace rootPath fails closed across instructions, reuse, settings, and tool checks', async (t) => {
+  const f = await fixture(t);
+  const sidecar = new WorkspaceShardedSidecarRepository({ dshHome: f.home });
+  const workspaceConfigs = [
+    { id: 'ws-no-env', sessionIds: [] },
+    { id: 'ws-throwing-env', defaultEnvironmentId: 'env-missing', sessionIds: [] },
+  ];
+  const sessionEntries = new Map();
+  const baseAdapter = new DshHostReadAdapter({
+    workspaceRegistry: {
+      get: (id) => workspaceConfigs.find((item) => item.id === id),
+      list: () => workspaceConfigs,
+      environments: {
+        mainDirectory(id) {
+          throw new Error(`Unknown environment: ${id}`);
+        },
+      },
+    },
+    sessions: {
+      get: (id) => sessionEntries.get(id),
+      list: () => [...sessionEntries.values()],
+    },
+    sessionPersistence: { list: async () => [] },
+  });
+  let resolveRepositoryRootCalls = 0;
+  let samePhysicalPathCalls = 0;
+  const git = {
+    async resolveRepositoryRoot() {
+      resolveRepositoryRootCalls += 1;
+      throw new Error('must not invoke git with empty rootPath');
+    },
+  };
+  const ctx = new Context();
+  t.after(() => ctx.fiber.dispose());
+  ctx.provide('workspaceRegistry', {
+    get: (id) => workspaceConfigs.find((item) => item.id === id),
+    list: () => workspaceConfigs,
+    environments: {
+      mainDirectory(id) {
+        throw new Error(`Unknown environment: ${id}`);
+      },
+    },
+  });
+  ctx.provide('sessions', {
+    get: (id) => sessionEntries.get(id),
+    list: () => [...sessionEntries.values()],
+  });
+  ctx.provide('sessionPersistence', { list: async () => [] });
+  await ctx.plugin(WorktreeRemoteService, { dshHome: f.home });
+  const service = ctx.get('worktreeManager');
+  const manager = createWorktreeManager({ dsh: baseAdapter, dshHome: f.home, git });
+  t.after(() => manager.close());
+
+  for (const workspaceId of ['ws-no-env', 'ws-throwing-env']) {
+    const resolved = await baseAdapter.getWorkspace(workspaceId);
+    assert.deepEqual(resolved, { workspaceId, rootPath: '' });
+    await sidecar.mutate(workspaceId, (snapshot) => ({
+      result: undefined,
+      snapshot: {
+        ...snapshot,
+        mainInstructions: 'must not leak main guidance',
+        worktrees: [{
+          worktreeId: 'wt-legacy',
+          workspaceId,
+          absolutePath: f.record.absolutePath,
+          branch: f.record.branch,
+          source: 'external',
+          status: 'active',
+          instructions: 'must not match empty rootPath',
+        }],
+        bindings: [{
+          workspaceId,
+          worktreeId: 'wt-legacy',
+          sessionId: `${workspaceId}-bound-empty`,
+          status: 'active',
+        }, {
+          workspaceId,
+          worktreeId: 'wt-legacy',
+          sessionId: `${workspaceId}-bound-cwd`,
+          status: 'active',
+        }],
+      },
+    }));
+
+    const workspaceRecord = {
+      worktreeId: 'wt-legacy',
+      workspaceId,
+      absolutePath: f.record.absolutePath,
+      branch: f.record.branch,
+      source: 'external',
+      status: 'active',
+    };
+    await assert.rejects(
+      resolveWorktreeWorkspaceRecord({ dsh: baseAdapter, dshHome: f.home, git }, resolved, workspaceRecord),
+      { code: 'WORKSPACE_NOT_FOUND' },
+    );
+
+    const settingsScope = { kind: 'local', workspaceId };
+    await assert.rejects(service.getToolSettings({ scope: settingsScope }), /Workspace is unavailable/);
+    await assert.rejects(
+      service.updateToolSettings({
+        scope: settingsScope,
+        selection: { enabled: false, tools: [] },
+        expected: { enabled: false, tools: [] },
+      }),
+      /Workspace is unavailable/,
+    );
+
+    for (const [label, cwd] of [['empty', ''], ['cwd', process.cwd()]]) {
+      const unboundWithOriginal = `${workspaceId}-unbound-${label}`;
+      const unboundWithoutOriginal = `${workspaceId}-no-orig-${label}`;
+      const boundId = `${workspaceId}-bound-${label}`;
+      sessionEntries.set(unboundWithOriginal, {
+        id: unboundWithOriginal,
+        header: { id: unboundWithOriginal, cwd },
+      });
+      sessionEntries.set(unboundWithoutOriginal, {
+        id: unboundWithoutOriginal,
+        header: { id: unboundWithoutOriginal, cwd },
+      });
+      sessionEntries.set(boundId, {
+        id: boundId,
+        header: { id: boundId, cwd },
+      });
+      const entry = workspaceConfigs.find((item) => item.id === workspaceId);
+      entry.sessionIds = [unboundWithOriginal, unboundWithoutOriginal, boundId];
+
+      // Override getSession to cover both originalCwd defined and undefined.
+      const dsh = {
+        getWorkspace: (id) => baseAdapter.getWorkspace(id),
+        listWorkspaces: () => baseAdapter.listWorkspaces(),
+        getSession: async (sessionId) => {
+          if (sessionId === unboundWithoutOriginal) {
+            return { sessionId, workspaceId, cwd };
+          }
+          return { sessionId, workspaceId, cwd, originalCwd: cwd };
+        },
+        listSessions: () => baseAdapter.listSessions(),
+      };
+      const scopedManager = createWorktreeManager({ dsh, dshHome: f.home, git });
+      try {
+        assert.equal(await scopedManager.resolveSessionInstructions(unboundWithOriginal), '');
+        assert.equal(await scopedManager.resolveSessionInstructions(unboundWithoutOriginal), '');
+        assert.equal(await scopedManager.resolveSessionInstructions(boundId), '');
+      } finally {
+        await scopedManager.close();
+      }
+
+      // Service canReuseLocalSession fails closed both through manager.listBindings and directly.
+      const realReuse = await service.canReuseLocalSession({ workspaceId, sessionId: unboundWithOriginal });
+      assert.equal(realReuse.ok, false);
+      assert.equal(realReuse.error.code, 'WORKSPACE_NOT_FOUND');
+      assert.deepEqual(
+        await WorktreeRemoteService.prototype.canReuseLocalSession.call(
+          { dsh, manager: { listBindings: async () => [] } },
+          { workspaceId, sessionId: unboundWithOriginal },
+        ),
+        { ok: true, value: false },
+      );
+
+      // Tool authorize and defaultBase must fail closed without calling samePhysicalPath.
+      const toolOptions = {
+        dsh,
+        manager: {
+          listBindings: async () => [],
+          listWorktrees: async () => [],
+          listBranches: async () => [{ name: 'main', isCurrent: true }],
+          readSessionHead: async () => 'deadbeef',
+          resolveRuntimeCwd: async () => cwd,
+        },
+        samePhysicalPath: async () => {
+          samePhysicalPathCalls += 1;
+          return true;
+        },
+      };
+      await assert.rejects(
+        authorize(unboundWithOriginal, workspaceId, toolOptions),
+        /Session cwd does not match the Workspace root/,
+      );
+      await assert.rejects(
+        defaultBase(unboundWithOriginal, workspaceId, toolOptions),
+        /Calling Session is not in the Workspace root/,
+      );
+    }
+  }
+  assert.equal(resolveRepositoryRootCalls, 0);
+  assert.equal(samePhysicalPathCalls, 0);
+});
+
+test('assertSessionMatchesWorkspace and readSessionHead fail closed on non-absolute paths', async (t) => {
+  const f = await fixture(t);
+  const workspace = { workspaceId: 'ws', rootPath: f.workspace };
+  const relativeWorkspace = { workspaceId: 'ws', rootPath: './repo' };
+  const validSession = {
+    sessionId: 's1',
+    workspaceId: 'ws',
+    cwd: f.record.absolutePath,
+    originalCwd: f.workspace,
+  };
+
+  for (const [label, session, targetWorkspace] of [
+    ['empty originalCwd', { ...validSession, originalCwd: '' }, workspace],
+    ['relative originalCwd', { ...validSession, originalCwd: './sub' }, workspace],
+    ['relative workspace rootPath', { ...validSession, originalCwd: '/unrelated/root' }, relativeWorkspace],
+    ['relative session cwd', { ...validSession, cwd: './wt' }, workspace],
+  ]) {
+    await assert.rejects(
+      assertSessionMatchesWorkspace(session, targetWorkspace, f.record),
+      { code: 'SESSION_CWD_MISMATCH' },
+      label,
+    );
+  }
+
+  let resolveCommitCalls = 0;
+  for (const badCwd of ['', './wt']) {
+    const context = {
+      dsh: {
+        getWorkspace: async () => workspace,
+        getSession: async () => ({ sessionId: 's1', workspaceId: 'ws', cwd: badCwd, originalCwd: f.workspace }),
+      },
+      sidecar: { read: async () => ({ worktrees: [], bindings: [] }) },
+      git: { resolveCommit: async () => { resolveCommitCalls += 1; return 'deadbeef'; } },
+    };
+    await assert.rejects(
+      readSessionHead(context, { workspaceId: 'ws', sessionId: 's1' }),
+      { code: 'SESSION_CWD_MISMATCH' },
+      `readSessionHead rejects ${JSON.stringify(badCwd)}`,
+    );
+  }
+  assert.equal(resolveCommitCalls, 0);
 });

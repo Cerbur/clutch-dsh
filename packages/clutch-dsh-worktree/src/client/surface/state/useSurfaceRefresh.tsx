@@ -8,6 +8,7 @@ import {
   mergeWorktreeView,
   mergeWorktreeViews,
   toWorktreeViewError,
+  workspacePathChangeId,
   type WorktreeWorkspaceView,
 } from '../../view/worktree-view.js';
 import { worktreeActivityRefreshWorkspaceIds, isCompleteWorktreeWorkspaceSnapshot, isPendingListPhase } from '../selectors.js';
@@ -384,26 +385,47 @@ export function useSurfaceRefresh({ source, props, registrationState }: Input) {
   );
   const previousNativeSessions = useRef(new Map(source.workspaces.items.map((item) =>
     [item.workspaceId, item.sessionIds])));
+  const previousNativePaths = useRef(new Map(source.workspaces.items.map((item) =>
+    [item.workspaceId, item.path])));
   useEffect(() => {
-    if (isPendingListPhase(source.workspaces.phase)) return;
+    if (isPendingListPhase(source.workspaces.phase)) {
+      for (const workspace of source.workspaces.items) {
+        if (!previousNativePaths.current.has(workspace.workspaceId)) {
+          previousNativePaths.current.set(workspace.workspaceId, workspace.path);
+        }
+      }
+      return;
+    }
     const previous = previousNativeSessions.current;
+    const previousPaths = previousNativePaths.current;
     previousNativeSessions.current = new Map(source.workspaces.items.map((item) =>
       [item.workspaceId, item.sessionIds]));
+    previousNativePaths.current = new Map(source.workspaces.items.map((item) =>
+      [item.workspaceId, item.path]));
     for (const workspace of source.workspaces.items) {
       const ids = previous.get(workspace.workspaceId);
-      if (!ids) continue; // Workspace entry/addition owns its initial read.
+      const pathChanged =
+        previousPaths.has(workspace.workspaceId) &&
+        previousPaths.get(workspace.workspaceId) !== workspace.path;
+      if (!ids && !pathChanged) continue; // Workspace entry/addition owns its initial read.
       const view = readStateRef.current.views.find((item) => item.workspaceId === workspace.workspaceId);
-      if (!workspace.sessionIds.some((id) => !ids.includes(id) &&
-          !view?.bindings.some((binding) => binding.sessionId === id))) continue;
-      // A new native member is not evidence of an absent binding. Retire reads
-      // that started before its arrival, even while native mode is active.
-      viewReader.invalidate(workspace.workspaceId);
+      const sessionAdded = ids !== undefined && workspace.sessionIds.some((id) => !ids.includes(id) &&
+        !view?.bindings.some((binding) => binding.sessionId === id));
+      if (!pathChanged && !sessionAdded) continue;
+      // A new native member or updated environment path retires reads started
+      // before the change, even while native mode is active.
+      viewReader.invalidate(
+        workspace.workspaceId,
+        sessionAdded ? undefined : { changeId: workspacePathChangeId(workspace, workspace.workspaceId) },
+      );
       guardFor(workspace.workspaceId).invalidate();
       if (mode === 'worktree') void refresh({
         scope: { kind: 'workspace', workspaceId: workspace.workspaceId }, alreadyInvalidated: true,
       });
+      else if (pathChanged) void invalidateWorktreeContext?.(workspace.workspaceId, { alreadyInvalidated: true })
+        ?.catch(() => undefined);
     }
-  }, [source.workspaces.items, source.workspaces.phase, mode, refresh, viewReader]);
+  }, [source.workspaces.items, source.workspaces.phase, mode, refresh, viewReader, invalidateWorktreeContext]);
   useEffect(() => {
     if (mode !== 'worktree' || isPendingListPhase(source.workspaces.phase)) return;
     for (const view of readState.views) {

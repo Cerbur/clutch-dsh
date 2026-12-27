@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Context } from '@deepseek-ai/cordis';
-import { installModelSelection } from 'clutch-test-dsh-agent-legacy';
 import { createWorktreeToolSessionPort } from '../lib/tool/native-session.js';
 
 async function fixture(t) {
@@ -295,7 +294,21 @@ for (const terminal of ['request/header', 'model/selection', 'agent/disposed', '
     const f = await fixture(t);
     const child = await f.makeAgent('child');
     const model = { provider: 'p', model: 'worker', reasoningEffort: 'high' };
-    installModelSelection(child.ctx, { current: f.originalModel, assembled: undefined });
+    child.ctx.on('system-prompt/assemble', async (_assembly, _context, next) => {
+      const assembled = await next();
+      return {
+        ...assembled,
+        variables: {
+          ...assembled.variables,
+          provider: f.originalModel.provider,
+          model: f.originalModel.model,
+        },
+      };
+    });
+    child.ctx.on('agent/request', async (_payload, next) => ({
+      ...f.originalModel,
+      ...(await next()),
+    }));
     await f.port.configureModel('child', model, f.signal);
     const assemble = () =>
       child.ctx.waterfall('system-prompt/assemble', {}, {}, async () => ({

@@ -96,24 +96,24 @@ test('publishes the generated Host and Client Remote contribution entries', () =
   });
 });
 
-test('requires the DSH 0.3.0 prerelease graph and rejects earlier hosts', () => {
-  const floor = '>=0.3.0-rc.1';
+test('requires the DSH 0.4.0 prerelease graph and rejects earlier hosts', () => {
+  const floor = '>=0.4.0-rc.1';
   assert.equal(packageManifest.dependencies['@deepseek-ai/dsh-util-workspace-path'], floor);
   for (const section of ['dependencies', 'peerDependencies', 'devDependencies', 'optionalDependencies']) {
     const entries = Object.entries(packageManifest[section] ?? {}).filter(([name]) => /^@deepseek-ai\/dsh(?:-|$)/u.test(name));
     if (section !== 'optionalDependencies') assert.ok(entries.length > 0, section);
     for (const [name, range] of entries) {
       assert.equal(range, floor, `${section}.${name}`);
-      for (const version of ['0.3.0-rc.1', '0.3.0-rc.2', '0.3.0'])
+      for (const version of ['0.4.0-rc.1', '0.4.0-rc.2', '0.4.0'])
         assert.ok(semver.satisfies(version, range, { includePrerelease: true }), name);
-      for (const older of ['0.2.0-rc.1', '0.2.1-rc.1', '0.2.1', '0.2.2-rc.0', '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.5', '0.2.3-alpha.4', '0.3.0-rc.0'])
+      for (const older of ['0.2.0-rc.1', '0.2.3-alpha.4', '0.3.0-rc.1', '0.3.0-rc.5', '0.3.0', '0.4.0-alpha.3', '0.4.0-rc.0'])
         assert.equal(semver.satisfies(older, range, { includePrerelease: true }), false, name);
     }
   }
-  assert.equal(packageManifest.peerDependencies['@deepseek-ai/cordis'], '^4.2.0');
-  assert.equal(semver.satisfies('4.2.0', packageManifest.peerDependencies['@deepseek-ai/cordis']), true);
-  assert.equal(semver.satisfies('4.0.4', packageManifest.peerDependencies['@deepseek-ai/cordis']), false);
-  assert.equal(packageManifest.devDependencies['@deepseek-ai/cordis'], '4.2.0');
+  assert.equal(packageManifest.peerDependencies['@deepseek-ai/cordis'], '^4.3.0');
+  assert.equal(semver.satisfies('4.3.0', packageManifest.peerDependencies['@deepseek-ai/cordis']), true);
+  assert.equal(semver.satisfies('4.2.0', packageManifest.peerDependencies['@deepseek-ai/cordis']), false);
+  assert.equal(packageManifest.devDependencies['@deepseek-ai/cordis'], '4.3.0');
   assert.equal(packageManifest.peerDependencies['@deepseek-ai/dsh-client-runtime'], undefined);
   assert.equal(packageManifest.devDependencies['@deepseek-ai/dsh-client-runtime'], undefined);
   assert.doesNotMatch(JSON.stringify(packageManifest), /0\.1\.0-rc\.8/);
@@ -124,11 +124,11 @@ test('requires the DSH 0.3.0 prerelease graph and rejects earlier hosts', () => 
 test('depends on and injects the DSH locale service', () => {
   assert.equal(
     packageManifest.peerDependencies['@deepseek-ai/dsh-client-locale'],
-    '>=0.3.0-rc.1',
+    '>=0.4.0-rc.1',
   );
   assert.equal(
     packageManifest.devDependencies['@deepseek-ai/dsh-client-locale'],
-    '>=0.3.0-rc.1',
+    '>=0.4.0-rc.1',
   );
   assert.ok(packageManifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-locale'));
   assert.equal(packageManifest.dependencies['@deepseek-ai/dsh-subprocess-local'], undefined);
@@ -226,7 +226,7 @@ test('loads the package and calls its Host Remote through the real DSH compositi
   const typertLoader = await import('@deepseek-ai/dsh-typert-loader');
   const workspace = {
     id: 'ws_example',
-    path: workspaceRoot,
+    defaultEnvironmentId: 'env_example',
     title: 'Workspace',
     sessionIds: [],
   };
@@ -235,6 +235,12 @@ test('loads the package and calls its Host Remote through the real DSH compositi
   host.provide('workspaceRegistry', {
     get: (id) => (id === workspace.id ? workspace : undefined),
     list: () => [workspace],
+    environments: {
+      mainDirectory: (id) => {
+        if (id === workspace.defaultEnvironmentId) return workspaceRoot;
+        throw new Error(`Unknown environment: ${id}`);
+      },
+    },
   });
   host.provide('sessions', {
     get: () => undefined,

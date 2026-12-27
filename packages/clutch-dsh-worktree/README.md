@@ -80,6 +80,10 @@ The bell opens **Active sessions** across Workspaces: running tasks, pending int
 and unread completions. Select an entry to open it. Use **Expand more** in a group to see
 more than five Sessions, or **Collapse All** to focus on the current Session's group.
 
+By default, only one Workspace stays expanded at a time. To keep multiple Workspaces expanded
+together, turn on **Settings → Worktree → General → Allow expanding multiple Workspaces**.
+It is off by default and remembered in this browser.
+
 ### Create or import a Worktree
 
 1. Open the Local/Main or Worktree menu and choose **Create Worktree**.
@@ -194,7 +198,7 @@ a different Worktree name, and inspect the retained files separately. Error hist
 
 | Component | Requirement |
 | --- | --- |
-| DSH Host, Client, and workspace path utility | `>=0.3.0-rc.1`, with Session Store, Session Status and the official Session panel |
+| DSH Host, Client, and workspace path utility | `>=0.4.0-rc.1`, with Session Store, Session Status and the official Session panel |
 | Git | `>=2.20.0`, available on `PATH`; creation needs a repository with an initial commit |
 | Node.js | `^24.22.3 \|\| >=26.13.1` |
 | Filesystem | Local Windows or macOS paths; network or special filesystems may not be supported |

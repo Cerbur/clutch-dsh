@@ -119,6 +119,25 @@ export interface WorktreeModalViewLoader {
   ): Promise<void>;
 }
 
+const workspacePathChangeSequences = new WeakMap<object, number>();
+let nextWorkspacePathChangeSequence = 0;
+
+/**
+ * Return a deterministic change id tied to one published Workspace snapshot object.
+ * Multiple subscribers observing the same store emission compute the same id so
+ * `viewReader.invalidate` deduplicates cleanly while later edits (including round-trips)
+ * produce a fresh object and sequence number.
+ */
+export function workspacePathChangeId(workspace: object, workspaceId: string): string {
+  let sequence = workspacePathChangeSequences.get(workspace);
+  if (sequence === undefined) {
+    nextWorkspacePathChangeSequence += 1;
+    sequence = nextWorkspacePathChangeSequence;
+    workspacePathChangeSequences.set(workspace, sequence);
+  }
+  return `workspace-path:${workspaceId}:${sequence}`;
+}
+
 /** Reuse the previous ID snapshot when DSH republishes equivalent Workspace items. */
 export function stableWorkspaceIds(
   previous: readonly string[],

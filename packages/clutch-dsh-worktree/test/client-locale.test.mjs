@@ -101,4 +101,8 @@ test('localizes active worktree archive menu and clear search copy in both langu
   assert.equal(en['workspace.collapseAll'], 'Collapse All');
   assert.equal(zh['search.clear'], '清除搜索');
   assert.equal(en['search.clear'], 'Clear search');
+  assert.equal(zh['settings.multiWorkspaceExpand'], '允许同时展开多个 Workspace');
+  assert.equal(en['settings.multiWorkspaceExpand'], 'Allow expanding multiple Workspaces');
+  assert.ok(zh['settings.multiWorkspaceExpandHint'].length > 0);
+  assert.ok(en['settings.multiWorkspaceExpandHint'].length > 0);
 });

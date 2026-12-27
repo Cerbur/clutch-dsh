@@ -223,7 +223,7 @@ export class WorktreeManagerImpl implements WorktreeManagerService {
             matches = await boundSessionCwdMatchesWorktree(session.cwd, record);
             if (!matches && record.gitRootPath === undefined) {
               const workspace = await this.context.dsh.getWorkspace(workspaceId);
-              if (workspace) {
+              if (workspace && typeof workspace.rootPath === 'string' && path.isAbsolute(workspace.rootPath)) {
                 try {
                   matches = await boundSessionCwdMatchesWorktree(session.cwd,
                     await resolveWorktreeWorkspaceRecord(this.context, workspace, record));
@@ -252,7 +252,12 @@ export class WorktreeManagerImpl implements WorktreeManagerService {
         const result = await readWorkspace(session.workspaceId);
         if (workspace !== undefined) {
           if (result.instructions !== undefined) return result.instructions;
-          if (session.originalCwd !== undefined && !(await samePhysicalPath(session.cwd, workspace.rootPath))) return '';
+          if (typeof workspace.rootPath !== 'string' || !path.isAbsolute(workspace.rootPath)) return '';
+          if (
+            session.originalCwd !== undefined &&
+            (typeof session.cwd !== 'string' || !path.isAbsolute(session.cwd) ||
+              !(await samePhysicalPath(session.cwd, workspace.rootPath)))
+          ) return '';
           return result.snapshot.mainInstructions ?? '';
         }
         // A stale Session may retain a Workspace id after DSH removes that

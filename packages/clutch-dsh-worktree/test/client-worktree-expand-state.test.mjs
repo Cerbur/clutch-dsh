@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   WORKTREE_EXPAND_STATE_STORAGE_KEY,
+  allowsMultipleWorkspaces,
   createWorktreeExpandStateStore,
   isMainExpanded,
   isWorktreeExpanded,
@@ -276,4 +277,63 @@ test('collapseAll accepts separate mainWorkspaceIds to collapse Main independent
     collapsedMainWorkspaceIds: { ws1: true, ws2: true },
     collapsedWorktreeIds: { wt1: true },
   });
+});
+
+test('persists, rehydrates, and normalizes the allowMultipleWorkspaces preference', () => {
+  storage.clear();
+  const store = createWorktreeExpandStateStore(createSnapshotStore);
+
+  assert.equal(allowsMultipleWorkspaces(store.getSnapshot()), false);
+  assert.equal(store.getSnapshot().allowMultipleWorkspaces, undefined);
+
+  store.actions.setAllowMultipleWorkspaces(true);
+  assert.equal(allowsMultipleWorkspaces(store.getSnapshot()), true);
+  assert.equal(
+    JSON.parse(storage.getItem(WORKTREE_EXPAND_STATE_STORAGE_KEY)).allowMultipleWorkspaces,
+    true,
+  );
+
+  // Structural actions preserve the multi-expand preference.
+  store.actions.toggleWorkspace('ws-collapsed');
+  store.actions.retain(['ws-collapsed', 'ws-open'], []);
+  assert.equal(allowsMultipleWorkspaces(store.getSnapshot()), true);
+  store.actions.collapseAll(['ws-open'], [], ['ws-open']);
+  assert.equal(allowsMultipleWorkspaces(store.getSnapshot()), true);
+
+  // Reloading from the same browser storage restores the preference and collapse records.
+  const reloaded = createWorktreeExpandStateStore(createSnapshotStore);
+  assert.equal(allowsMultipleWorkspaces(reloaded.getSnapshot()), true);
+  assert.equal(isWorkspaceExpanded(reloaded.getSnapshot(), 'ws-collapsed'), false);
+
+  // Turning the preference off removes the optional field and persists across reload.
+  reloaded.actions.setAllowMultipleWorkspaces(false);
+  assert.equal(allowsMultipleWorkspaces(reloaded.getSnapshot()), false);
+  assert.equal(
+    'allowMultipleWorkspaces' in JSON.parse(storage.getItem(WORKTREE_EXPAND_STATE_STORAGE_KEY)),
+    false,
+  );
+  assert.equal(
+    allowsMultipleWorkspaces(createWorktreeExpandStateStore(createSnapshotStore).getSnapshot()),
+    false,
+  );
+
+  // Malformed persisted values normalize back to default single-Workspace mode.
+  for (const invalid of [false, 'true', 1, null, {}]) {
+    storage.setItem(
+      WORKTREE_EXPAND_STATE_STORAGE_KEY,
+      JSON.stringify({
+        collapsedWorkspaceIds: { 'ws-a': true },
+        collapsedMainWorkspaceIds: {},
+        collapsedWorktreeIds: {},
+        allowMultipleWorkspaces: invalid,
+      }),
+    );
+    const normalized = createWorktreeExpandStateStore(createSnapshotStore);
+    assert.equal(allowsMultipleWorkspaces(normalized.getSnapshot()), false);
+    assert.deepEqual(normalized.getSnapshot(), {
+      collapsedWorkspaceIds: { 'ws-a': true },
+      collapsedMainWorkspaceIds: {},
+      collapsedWorktreeIds: {},
+    });
+  }
 });

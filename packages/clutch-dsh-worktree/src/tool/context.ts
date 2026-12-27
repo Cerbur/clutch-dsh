@@ -1,3 +1,4 @@
+import path from 'node:path';
 import type { CallingAgent, Options, ToolContext } from './types.js';
 import { available } from '../contract/worktree-availability.js';
 import { boundSessionCwdMatchesWorktree } from '../provider/worktree-path.js';
@@ -48,7 +49,12 @@ export async function defaultBase(
     };
   }
   const root = await options.dsh.getWorkspace(workspaceId);
-  if (!root || !(await options.samePhysicalPath(session.cwd, root.rootPath)))
+  if (
+    !root ||
+    typeof root.rootPath !== 'string' || !path.isAbsolute(root.rootPath) ||
+    typeof session.cwd !== 'string' || !path.isAbsolute(session.cwd) ||
+    !(await options.samePhysicalPath(session.cwd, root.rootPath))
+  )
     throw new Error('Calling Session is not in the Workspace root; specify baseBranch explicitly');
   const current = (await options.manager.listBranches({ workspaceId })).find(
     (branch) => branch.isCurrent,
@@ -97,8 +103,12 @@ export async function authorize(
     if (session.workspaceId !== workspaceId)
       throw new ToolAuthorizationError('Session is outside the calling Workspace or unavailable');
     const root = await options.dsh.getWorkspace(workspaceId);
-    if (!root) throw new Error('Session cwd does not match the Workspace root');
-    if (!(await options.samePhysicalPath(session.cwd, root.rootPath)))
+    if (!root || typeof root.rootPath !== 'string' || !path.isAbsolute(root.rootPath))
+      throw new Error('Session cwd does not match the Workspace root');
+    if (
+      typeof session.cwd !== 'string' || !path.isAbsolute(session.cwd) ||
+      !(await options.samePhysicalPath(session.cwd, root.rootPath))
+    )
       throw new ToolAuthorizationError('Session cwd does not match the Workspace root');
   }
   return binding?.worktreeId;

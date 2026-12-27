@@ -1,3 +1,4 @@
+import path from 'node:path';
 import type { SessionBinding, WorkspaceId } from '../contract/index.js';
 import { providerError } from '../provider/types.js';
 import { boundSessionCwdMatchesWorktree } from '../provider/worktree-path.js';
@@ -97,7 +98,13 @@ export async function readSessionHead(
   );
   const owned = session.workspaceId === input.workspaceId ||
     (session.workspaceId === undefined && bindings.length === 1 && bindings[0].status === 'active');
-  if (session.sessionId !== input.sessionId || !owned || bindings.length > 1 || !session.cwd) {
+  if (
+    session.sessionId !== input.sessionId ||
+    !owned ||
+    bindings.length > 1 ||
+    !session.cwd ||
+    !path.isAbsolute(session.cwd)
+  ) {
     throw providerError('SESSION_CWD_MISMATCH', 'Session ownership or cwd no longer matches', { sessionId: input.sessionId });
   }
   const record = bindings[0]?.status === 'active'

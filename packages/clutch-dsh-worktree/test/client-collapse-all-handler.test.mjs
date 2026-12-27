@@ -5,6 +5,7 @@ import { URL } from 'node:url';
 import ts from 'typescript';
 
 import {
+  allowsMultipleWorkspaces,
   isMainExpanded,
   isWorkspaceExpanded,
   isWorktreeExpanded,
@@ -12,6 +13,7 @@ import {
 } from '../lib/client/view/worktree-expand-state.js';
 
 const expandStateModule = {
+  allowsMultipleWorkspaces,
   isMainExpanded,
   isWorkspaceExpanded,
   isWorktreeExpanded,

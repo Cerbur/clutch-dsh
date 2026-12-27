@@ -805,7 +805,7 @@ export function WorktreeSessionGroup({
           label={sessionLabel(sessionId, sessions, t)}
           presentation={sessionPresentations[sessionId]}
           worktreeBranch={showWorktreeIcon
-            ? sessions.byId[sessionId]?.projectionValues?.forgeWorktree?.branch
+            ? sessions.byId[sessionId]?.projectionValues?.sessionWorktree?.branch
             : undefined}
           drag={{
             active: sameGroupDrag,

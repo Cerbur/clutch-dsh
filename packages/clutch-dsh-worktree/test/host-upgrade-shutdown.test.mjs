@@ -51,8 +51,12 @@ test(`Host shutdown cancels startup recovery waiting for another ${kind} owner`,
   });
   await acquired.promise;
   const ctx = new Context();
-  const workspace = { id: 'ws', path: root, sessionIds: [] };
-  ctx.provide('workspaceRegistry', { get: () => workspace, list: () => [workspace] });
+  const workspace = { id: 'ws', defaultEnvironmentId: 'env_ws', sessionIds: [] };
+  ctx.provide('workspaceRegistry', {
+    get: () => workspace,
+    list: () => [workspace],
+    environments: { mainDirectory: () => root },
+  });
   ctx.provide('sessions', { get: () => undefined, list: () => [] });
   ctx.provide('sessionPersistence', { list: async () => [] });
   await ctx.plugin(WorktreeRemoteService, { dshHome: home });
@@ -106,8 +110,12 @@ test('Host disposal aborts an in-flight Git command and waits for tree cleanup b
   const done = deferred();
   const specs = [];
   const ctx = new Context();
-  const workspace = { id: 'ws', path: root, sessionIds: [] };
-  ctx.provide('workspaceRegistry', { get: () => workspace, list: () => [] });
+  const workspace = { id: 'ws', defaultEnvironmentId: 'env_ws', sessionIds: [] };
+  ctx.provide('workspaceRegistry', {
+    get: () => workspace,
+    list: () => [],
+    environments: { mainDirectory: () => root },
+  });
   ctx.provide('sessions', { get: () => undefined, list: () => [] });
   ctx.provide('sessionPersistence', { list: async () => [] });
   ctx.provide('subprocess', {

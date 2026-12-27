@@ -22,11 +22,15 @@ async function fixture(t) {
   git('add', '.');
   git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'initial');
   git('worktree', 'add', '-b', 'native', checkout);
-  const workspace = { id: 'ws', path: repo, sessionIds: ['owner', 'child'] };
-  const unrelated = { id: 'unrelated', path: repo, sessionIds: [] };
+  const workspace = { id: 'ws', defaultEnvironmentId: 'env_ws', sessionIds: ['owner', 'child'] };
+  const unrelated = { id: 'unrelated', defaultEnvironmentId: 'env_unrelated', sessionIds: [] };
   const ctx = new Context();
   t.after(() => ctx.fiber.dispose());
-  ctx.provide('workspaceRegistry', { get: (id) => [workspace, unrelated].find((item) => item.id === id), list: () => [workspace, unrelated] });
+  ctx.provide('workspaceRegistry', {
+    get: (id) => [workspace, unrelated].find((item) => item.id === id),
+    list: () => [workspace, unrelated],
+    environments: { mainDirectory: () => repo },
+  });
   ctx.provide('sessions', { get: () => undefined, list: () => [] });
   ctx.provide('sessionPersistence', { list: async () => [] });
   await ctx.plugin(WorktreeRemoteService, { dshHome: home });

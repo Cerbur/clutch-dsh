@@ -1,5 +1,31 @@
 # @cerbur/clutch-dsh-worktree Release Log
 
+## 0.1.48 — 2026-12-28
+
+### 中文
+
+#### 新增
+
+- Worktree 通用设置新增默认关闭的“允许同时展开多个 Workspace”选项，开启后导航与刷新保留其他已展开的 Workspace，关闭后收敛为单个展开项。
+
+#### 修复
+
+- 临时展开的 Workspace 关闭或切换到尚未解析的 Session 时，会重置其溢出列表展开状态。
+- 适配 DSH 基于 Environment 的 Workspace 目录与新版设置接口，最低支持版本调整为 DSH 0.4.0-rc.1。
+- Workspace 根目录无法解析时明确拒绝相关操作，环境目录更新完成后仅刷新受影响的 Workspace 视图。
+
+### English
+
+#### Added
+
+- Worktree General settings now include “Allow multiple expanded Workspaces”, disabled by default, preserving other expanded Workspaces during navigation and refresh when enabled and returning to a single expanded item when disabled.
+
+#### Fixed
+
+- Reset overflow-list expansion when a temporarily revealed Workspace closes or navigation moves to an unresolved Session.
+- Adapt to DSH’s Environment-backed Workspace directories and updated settings interfaces, with DSH 0.4.0-rc.1 as the minimum supported version.
+- Reject operations when a Workspace root cannot be resolved and refresh only affected Workspace views after environment directory updates settle.
+
 ## 0.1.47 — 2026-12-16
 
 ### 中文
