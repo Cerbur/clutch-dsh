@@ -496,6 +496,52 @@ test('temporary overflow survives pending replay and navigation within the same 
   assert.deepEqual(h.expansion.expandedSessionGroups, {});
 });
 
+test('navigating from a temporary Workspace to a Session whose Workspace view is missing resets its overflow', async (t) => {
+  const h = await mountHarness(t, { currentSessionId: 's1' });
+  const { views } = defaultFixtures();
+  await h.act(() => h.expandState.actions.setAllowMultipleWorkspaces(true));
+  await h.act((expansion) => expansion.toggleSessionGroup('worktree:wt-1', false));
+  await h.render({ currentSessionId: 's3' });
+  assert.deepEqual(h.openWorkspaceIds(), ['ws-1', 'ws-3']);
+  await h.act((expansion) => expansion.toggleSessionGroup('worktree:wt-3', false));
+  assert.deepEqual(h.expansion.expandedSessionGroups, {
+    'worktree:wt-1': true,
+    'worktree:wt-3': true,
+  });
+
+  // Switch to s2 while ws-2's view is missing/errored; ws-3 closes immediately.
+  await h.render({
+    currentSessionId: 's2',
+    views: views.filter((view) => view.workspaceId !== 'ws-2'),
+  });
+  assert.deepEqual(h.openWorkspaceIds(), ['ws-1']);
+
+  await h.act((expansion) => expansion.toggleWorkspace('ws-3'));
+  assert.deepEqual(h.openWorkspaceIds(), ['ws-1', 'ws-3']);
+  assert.deepEqual(h.expansion.expandedSessionGroups, { 'worktree:wt-1': true });
+});
+
+test('navigating from a temporary Workspace to an unattached Session resets its overflow', async (t) => {
+  const h = await mountHarness(t, { currentSessionId: 's1' });
+  await h.act(() => h.expandState.actions.setAllowMultipleWorkspaces(true));
+  await h.act((expansion) => expansion.toggleSessionGroup('worktree:wt-1', false));
+  await h.render({ currentSessionId: 's3' });
+  assert.deepEqual(h.openWorkspaceIds(), ['ws-1', 'ws-3']);
+  await h.act((expansion) => expansion.toggleSessionGroup('worktree:wt-3', false));
+  assert.deepEqual(h.expansion.expandedSessionGroups, {
+    'worktree:wt-1': true,
+    'worktree:wt-3': true,
+  });
+
+  // Switch to an unknown/unattached Session; ws-3 closes immediately.
+  await h.render({ currentSessionId: 's-unknown' });
+  assert.deepEqual(h.openWorkspaceIds(), ['ws-1']);
+
+  await h.act((expansion) => expansion.toggleWorkspace('ws-3'));
+  assert.deepEqual(h.openWorkspaceIds(), ['ws-1', 'ws-3']);
+  assert.deepEqual(h.expansion.expandedSessionGroups, { 'worktree:wt-1': true });
+});
+
 test('Session navigation and list refreshes preserve other expanded Workspaces in multi-expand mode', async (t) => {
   const h = await mountHarness(t, { currentSessionId: 's1' });
   await h.act(() => h.expandState.actions.setAllowMultipleWorkspaces(true));

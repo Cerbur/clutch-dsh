@@ -186,13 +186,23 @@ export function useSessionExpansion({ read, source, props }: Input) {
       mode !== 'worktree' ||
       readState.status !== 'ready' ||
       isPendingListPhase(workspaces.phase) ||
-      workspaceIds.length === 0 ||
-      (currentSessionId !== undefined && currentSessionLocation === undefined)
+      workspaceIds.length === 0
     ) {
       return;
     }
 
     const previous = temporaryWorkspaceRef.current;
+    const staysInPreviousWorkspaceWithMissingView =
+      currentSessionId !== undefined &&
+      currentSessionLocation === undefined &&
+      previous !== undefined &&
+      (workspaces.items
+        .find((item) => item.workspaceId === previous.workspaceId)
+        ?.sessionIds.includes(currentSessionId) ?? false);
+    if (staysInPreviousWorkspaceWithMissingView) {
+      return;
+    }
+
     if (previous !== undefined && !isWorkspaceOpen(previous.workspaceId)) {
       clearSessionGroups(previous.groupKeys);
     }
@@ -206,6 +216,7 @@ export function useSessionExpansion({ read, source, props }: Input) {
     mode,
     readState.status,
     workspaces.phase,
+    workspaces.items,
     workspaceIds,
     currentSessionId,
     currentSessionLocation,
@@ -276,6 +287,7 @@ export function useSessionExpansion({ read, source, props }: Input) {
     revealedWorkspaceId,
     openWorkspaceId,
     expandState,
+    viewByWorkspace,
   ]);
   useEffect(() => {
     // Pruning is destructive: require a confirmed Workspace list whose projections all
