@@ -82,7 +82,9 @@ written to DSH or the plugin sidecar).
   Workspaces keeps manually expanded Workspaces open; navigating to a Session inside a collapsed
   Workspace temporarily reveals that Workspace and its Session path without collapsing other open
   Workspaces or modifying persisted collapse records, and manually collapsing it suppresses the
-  temporary reveal for that Session. Page reload and targeted list refreshes preserve the saved
+  temporary reveal for that Session. If navigating away closes a temporarily revealed Workspace,
+  its groups return to five rows the next time you open it. Switching Sessions within that
+  Workspace keeps **Expand more** in effect. Page reload and targeted list refreshes preserve the saved
   multi-expand preference and expanded Workspaces. **Collapse All** still collapses unrelated
   Workspaces and Worktrees while keeping the current Session's Workspace and Worktree open, without
   turning off the preference.

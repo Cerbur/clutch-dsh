@@ -178,6 +178,44 @@ export function useSessionExpansion({ read, source, props }: Input) {
     query,
     readState.status,
   ]);
+  // Navigation can close a temporary reveal without changing the persisted collapse map.
+  // Remember its groups even if unrelated views are missing or its own view later drops out.
+  const temporaryWorkspaceRef = useRef<{ workspaceId: string; groupKeys: string[] }>();
+  useLayoutEffect(() => {
+    if (
+      mode !== 'worktree' ||
+      readState.status !== 'ready' ||
+      isPendingListPhase(workspaces.phase) ||
+      workspaceIds.length === 0 ||
+      (currentSessionId !== undefined && currentSessionLocation === undefined)
+    ) {
+      return;
+    }
+
+    const previous = temporaryWorkspaceRef.current;
+    if (previous !== undefined && !isWorkspaceOpen(previous.workspaceId)) {
+      clearSessionGroups(previous.groupKeys);
+    }
+    temporaryWorkspaceRef.current =
+      allowMultiple &&
+      revealedWorkspaceId !== undefined &&
+      !isWorkspaceExpanded(expandSnapshot, revealedWorkspaceId)
+        ? { workspaceId: revealedWorkspaceId, groupKeys: workspaceGroupKeys(revealedWorkspaceId) }
+        : undefined;
+  }, [
+    mode,
+    readState.status,
+    workspaces.phase,
+    workspaceIds,
+    currentSessionId,
+    currentSessionLocation,
+    allowMultiple,
+    revealedWorkspaceId,
+    expandSnapshot,
+    openWorkspaceId,
+    viewByWorkspace,
+  ]);
+
   // Keep the tab choice as one persisted value while multi-Workspace expansion is off.
   // A revealed current-Session Workspace wins immediately; multi-open records settle on
   // the current Session's Workspace (when active) or the first open choice.

@@ -67,7 +67,9 @@ Worktree 不会下载 Forge，也不会覆盖单独关闭的组件。创建 Sess
   独立收起（收起时仅清除该 Workspace 的临时五行溢出展开状态）。选择 Session 或跨 Workspace
   切换会话会保留已手动展开的 Workspace；导航到已收起 Workspace 中的 Session 时，会临时展开该
   Workspace 及其会话路径，不会收起其他已展开的 Workspace，也不会改写持久化的折叠记录，且手动
-  收起可抑制本次会话的临时展开。刷新页面和定向列表刷新会恢复并保留多展开偏好与已展开的 Workspace。
+  收起可抑制本次会话的临时展开。若切换会话使临时展开的 Workspace 自动收起，下次打开时其中的
+  分组恢复为五行。在同一 Workspace 内切换会话会保留**展开更多**状态。
+  刷新页面和定向列表刷新会恢复并保留多展开偏好与已展开的 Workspace。
   **全部折叠**仍折叠无关 Workspace 与 Worktree、保留当前 Session 所在分组展开，且不会关闭该开关。
 - **切回关闭（恢复单 Workspace 展开）**：侧栏立即恢复为最多展开一个 Workspace，并在 Workspace
   列表就绪后持久化单一展开选择：若当前 Session 所属 Workspace 的自动展开仍处于激活状态（未被手动
