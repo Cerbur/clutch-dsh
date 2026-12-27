@@ -333,9 +333,13 @@ for (const mode of ['native', 'ptc']) for (const fork of [false, true])
 test(`rc.1 ${mode} admits ${fork ? 'a fork after remote binding' : 'Local after Workspace attachment'} on request one`, async (t) => {
   if (!process.env.DSH_NATIVE_SOURCE) return t.skip('Set DSH_NATIVE_SOURCE to exercise current step admission.');
   const { ctx, requests, capture, createUserMessage, SessionId, buildSessionHeader } = await loopFixture(t, mode);
-  const workspace = { id: 'ws', path: '/project', sessionIds: [] };
+  const workspace = { id: 'ws', defaultEnvironmentId: 'env_ws', sessionIds: [] };
   const dsh = new DshHostReadAdapter({
-    workspaceRegistry: { list: () => [workspace], get: () => workspace },
+    workspaceRegistry: {
+      list: () => [workspace],
+      get: () => workspace,
+      environments: { mainDirectory: () => '/project' },
+    },
     sessions: ctx.sessions, sessionPersistence: { list: async () => [] },
     workingDirectory: { get: () => cwd },
   });

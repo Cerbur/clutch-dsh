@@ -1022,6 +1022,7 @@ test('loads and disposes the Client entry through the DSH module handoff', async
     'conversation.session.panel.section',
     'conversation.session.panel.section.actions',
     'settings.section',
+    'settings.section.icon',
     'shell.overlay',
   ]);
 
@@ -1039,6 +1040,7 @@ test('contributes context to the active Session title row and the Hero overlay',
     'conversation.session.panel.section',
     'conversation.session.panel.section.actions',
     'settings.section',
+    'settings.section.icon',
     'shell.overlay',
   ]);
   assert.equal(
@@ -1229,9 +1231,9 @@ test('declares the native Conversation package without depending on a Hero conte
   );
   assert.equal(
     manifest.peerDependencies['@deepseek-ai/dsh-client-ui-conversation'],
-    '>=0.3.0-rc.1',
+    '>=0.4.0-rc.1',
   );
-  assert.equal(manifest.devDependencies['@deepseek-ai/dsh-client-ui-conversation'], '>=0.3.0-rc.1');
+  assert.equal(manifest.devDependencies['@deepseek-ai/dsh-client-ui-conversation'], '>=0.4.0-rc.1');
   assert.match(clientReadme, /conversation\.session\.header\.actions/);
   assert.doesNotMatch(clientReadme, /conversation\.hero\.context/);
   assert.match(source, /conversation\.session\.header\.actions/);
@@ -1362,6 +1364,7 @@ test('disposes Client slot contributions through a real Cordis Client context', 
         'sidebar.footer.action': { kind: 'list', scope: 'root' },
         'shell.overlay': { kind: 'list', scope: 'root' },
         'settings.section': { kind: 'list', scope: 'root' },
+        'settings.section.icon': { kind: 'list', scope: 'root', inline: true },
       },
     },
     () => null,
@@ -1418,7 +1421,9 @@ test('disposes Client slot contributions through a real Cordis Client context', 
     assert.equal(ctx.slots.entries('conversation.session.panel.section.actions').length, 1);
     assert.equal(ctx.slots.entries('sidebar.footer.action').length, 0);
     assert.equal(ctx.slots.entries('settings.section').length, 1);
-    assert.equal(ctx.slots.entries('shell.overlay').length, 3);
+    assert.equal(ctx.slots.entries('settings.section.icon').length, 1);
+    assert.equal(ctx.slots.entries('settings.section.icon')[0].options.id, 'clutch-dsh-worktree');
+    assert.equal(ctx.slots.entries('shell.overlay').length, 2);
 
     await clientFiber.dispose();
     assert.equal(ctx.slots.entries('conversation.session.header.actions').length, 0);
@@ -1427,6 +1432,7 @@ test('disposes Client slot contributions through a real Cordis Client context', 
     assert.equal(ctx.slots.entries('conversation.session.panel.section').length, 0);
     assert.equal(ctx.slots.entries('conversation.session.panel.section.actions').length, 0);
     assert.equal(ctx.slots.entries('settings.section').length, 0);
+    assert.equal(ctx.slots.entries('settings.section.icon').length, 0);
     assert.equal(ctx.slots.entries('shell.overlay').length, 0);
   } finally {
     uiWorkspaceRootDisposer();

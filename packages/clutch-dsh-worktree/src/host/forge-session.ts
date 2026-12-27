@@ -25,6 +25,7 @@ export interface ForgeAgent {
 }
 
 const RECORD = 'plugin:client-ui-forge/worktree';
+const WORKTREE_RECORDS = new Set([RECORD, 'plugin:worktree/request', 'plugin:worktree/created']);
 
 interface PluginRecordHelpers {
   appendPluginRecord(session: ForgeSession, type: string, data: unknown): unknown;
@@ -61,8 +62,11 @@ export async function initializeForgeSession(
   await agent.runMaintenance(async (maintenance) => {
     const control = AbortSignal.any([signal, maintenance]);
     control.throwIfAborted();
-    if (agent.session.snapshotEvents().some(event =>
-      event.type === 'turn/start' || event.type === 'step/start' || pluginRecordOf(event)?.type === RECORD))
+    if (agent.session.snapshotEvents().some(event => {
+      const recordType = pluginRecordOf(event)?.type;
+      return event.type === 'turn/start' || event.type === 'step/start' ||
+        (recordType !== undefined && WORKTREE_RECORDS.has(recordType));
+    }))
       throw new Error('Forge initialization requires a new, unstarted Session without Worktree records');
     const git = new LocalGitAdapter({ signal: control, subprocess: ctx.get('subprocess') as GitSubprocessRuntime | undefined });
     const repositoryRoot = await git.resolveRepositoryRoot(original);

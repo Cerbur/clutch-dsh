@@ -124,6 +124,22 @@ test('Forge initialization rejects branch drift and never backfills existing rec
   const before = f.session.snapshotEvents();
   await assert.rejects(f.initialize, /new, unstarted Session/);
   assert.deepEqual(f.session.snapshotEvents(), before);
+
+  for (const [recordType, payload] of [
+    ['plugin:worktree/request', { action: 'cancel' }],
+    ['plugin:worktree/created', {
+      path: f.record.absolutePath,
+      branch: f.record.branch,
+      baseCommit: f.record.baseCommit,
+      repositoryRoot: f.workspace,
+    }],
+  ]) {
+    const native = await forgeFixture(t);
+    appendPluginRecord(native.session, recordType, payload);
+    const snapshot = native.session.snapshotEvents();
+    await assert.rejects(native.initialize, /new, unstarted Session/);
+    assert.deepEqual(native.session.snapshotEvents(), snapshot);
+  }
 });
 
 for (const cancel of ['Stop', 'caller', 'manager unload']) test(`binding readiness releases maintenance on ${cancel} while inventory is stalled`, { timeout: 5000 }, async (t) => {
@@ -347,9 +363,14 @@ async function fixture(t, nested = false) {
   git('add', '.');
   git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'initial');
   const actors = new Map();
-  const workspaceView = { id: 'ws', path: workspace, sessionIds: [] };
+  const workspaceView = { id: 'ws', defaultEnvironmentId: 'env_ws', sessionIds: [] };
+  const envRoots = new Map([['env_ws', workspace]]);
   const native = {
-    workspaceRegistry: { get: () => workspaceView, list: () => [workspaceView] },
+    workspaceRegistry: {
+      get: () => workspaceView,
+      list: () => [workspaceView],
+      environments: { mainDirectory: (id) => envRoots.get(id) ?? '' },
+    },
     sessions: { get: (id) => actors.get(id), list: () => [...actors.values()] },
     sessionPersistence: { list: async () => [] },
     workingDirectory: { get: (session) => session.effectiveCwd ?? session.header.cwd },
@@ -554,7 +575,10 @@ test('cold effective-directory observations are authoritative and always release
   let disposed = 0;
   let value = '/repo/.agents/clutch-worktrees/wt';
   const native = {
-    workspaceRegistry: { list: () => [{ id: 'ws', path: '/repo', sessionIds: ['cold'] }] },
+    workspaceRegistry: {
+      list: () => [{ id: 'ws', defaultEnvironmentId: 'env_ws', sessionIds: ['cold'] }],
+      environments: { mainDirectory: () => '/repo' },
+    },
     sessions: { get: () => undefined, list: () => [] },
     sessionPersistence: { list: async () => [{ id: 'cold', cwd: '/repo' }] },
     workingDirectory: { get: () => assert.fail('cold reads must not activate an Agent') },
@@ -719,7 +743,7 @@ test('legacy active binding supplies missing membership for runtime cwd and HEAD
   f.actors.get('legacy').effectiveCwd = f.workspace;
   await assert.rejects(f.manager.resolveRuntimeCwd(input), { code: 'SESSION_CWD_MISMATCH' });
   f.actors.get('legacy').effectiveCwd = f.record.absolutePath;
-  const other = { id: 'other', path: f.home, sessionIds: ['legacy'] };
+  const other = { id: 'other', defaultEnvironmentId: 'env_other', sessionIds: ['legacy'] };
   f.native.workspaceRegistry.list = () => [f.native.workspaceRegistry.get(), other];
   await assert.rejects(f.manager.resolveRuntimeCwd(input), { code: 'SESSION_CWD_MISMATCH' });
   await assert.rejects(f.manager.readSessionHead(input), { code: 'SESSION_CWD_MISMATCH' });

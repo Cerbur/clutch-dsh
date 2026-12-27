@@ -2,9 +2,9 @@ import { currentSessionIdFromList } from './session-selection.js';
 
 /** Browser-visible DSH Session summary facts used by the Worktree tree. */
 export interface SessionSummaryLike {
-  /** Native Forge only exposes this fact while cwd remains in the recorded checkout. */
+  /** Native Worktree only exposes this fact while cwd remains in the recorded checkout. */
   readonly projectionValues?: {
-    readonly forgeWorktree?: { readonly branch: string } | null;
+    readonly sessionWorktree?: { readonly branch: string } | null;
   };
   /** Native Session cwd used to resolve file preview addresses. */
   readonly cwd?: string;

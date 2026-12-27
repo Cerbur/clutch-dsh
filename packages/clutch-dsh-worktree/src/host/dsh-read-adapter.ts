@@ -1,4 +1,5 @@
 import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session/types';
+import type { EnvironmentId } from '@deepseek-ai/dsh-workspace/types';
 
 import type { WorktreeActivity } from '../contract/index.js';
 import type {
@@ -13,8 +14,11 @@ import {
 
 interface DshWorkspaceView {
   readonly id: string;
-  readonly path: string;
+  readonly defaultEnvironmentId: EnvironmentId;
   readonly sessionIds: readonly SessionId[];
+}
+interface DshWorkspaceEnvironmentsView {
+  mainDirectory(id: EnvironmentId): string;
 }
 type DshSessionHeaderView = Pick<SessionHeader, 'id' | 'cwd'>;
 interface DshSessionView {
@@ -42,6 +46,7 @@ export interface DshHostReadContext {
   readonly workspaceRegistry: {
     get(id: string): DshWorkspaceView | undefined;
     list(): readonly DshWorkspaceView[];
+    readonly environments: DshWorkspaceEnvironmentsView;
   };
   /** 当前内存中的 Session header 视图。 / Live in-memory Session header views. */
   readonly sessions: {
@@ -104,14 +109,25 @@ export class DshHostReadAdapter implements DshReadAdapter {
   async getWorkspace(workspaceId: string): Promise<DshWorkspaceSummary | undefined> {
     const workspace = this.ctx.workspaceRegistry.get(workspaceId);
     if (workspace === undefined) return undefined;
-    return { workspaceId: workspace.id, rootPath: workspace.path };
+    return { workspaceId: workspace.id, rootPath: this.workspaceRootPath(workspace) };
   }
 
   async listWorkspaces(): Promise<readonly DshWorkspaceSummary[]> {
     return this.ctx.workspaceRegistry.list().map((workspace) => ({
       workspaceId: workspace.id,
-      rootPath: workspace.path,
+      rootPath: this.workspaceRootPath(workspace),
     }));
+  }
+
+  private workspaceRootPath(workspace: DshWorkspaceView): string {
+    const environmentId = workspace.defaultEnvironmentId;
+    if (typeof environmentId !== 'string' || environmentId.length === 0) return '';
+    try {
+      const directory = this.ctx.workspaceRegistry.environments.mainDirectory(environmentId);
+      return typeof directory === 'string' ? directory : '';
+    } catch {
+      return '';
+    }
   }
 
   async getSession(sessionId: string): Promise<DshSessionSummary | undefined> {

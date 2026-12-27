@@ -198,7 +198,7 @@ a different Worktree name, and inspect the retained files separately. Error hist
 
 | Component | Requirement |
 | --- | --- |
-| DSH Host, Client, and workspace path utility | `>=0.3.0-rc.1`, with Session Store, Session Status and the official Session panel |
+| DSH Host, Client, and workspace path utility | `>=0.4.0-rc.1`, with Session Store, Session Status and the official Session panel |
 | Git | `>=2.20.0`, available on `PATH`; creation needs a repository with an initial commit |
 | Node.js | `^24.22.3 \|\| >=26.13.1` |
 | Filesystem | Local Windows or macOS paths; network or special filesystems may not be supported |

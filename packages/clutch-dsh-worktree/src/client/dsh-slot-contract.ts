@@ -47,6 +47,12 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
       scope: 'root';
       owner: { close: () => void };
     };
+    'settings.section.icon': {
+      kind: 'list';
+      scope: 'root';
+      inline: true;
+      owner: { size: number; active: boolean };
+    };
   }
 
   interface GlobalStandardProps {

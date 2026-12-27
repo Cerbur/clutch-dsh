@@ -10,17 +10,6 @@
   line-height: calc(var(--dsh-content-font-size, 14px) + 8px);
 }
 
-[data-worktree-settings-nav-icon] > svg:not(.settingsNavIcon) {
-  display: none;
-}
-
-.settingsNavIcon {
-  order: -1;
-  flex: 0 0 auto;
-  width: 16px;
-  height: 16px;
-}
-
 .toolSettings {
   display: flex;
   flex-direction: column;

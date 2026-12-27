@@ -56,8 +56,12 @@ for (const fault of ['import', 'pending', 'pending file', 'command', 'enable com
     const session = { id: 'existing', header: { id: 'existing', cwd: repo } };
     const agent = { session };
     agent.ctx = createScope(ctx, agent).ctx;
-    const workspace = { id: 'ws', path: repo, sessionIds: [session.id] };
-    ctx.provide('workspaceRegistry', { get: () => workspace, list: () => [workspace] });
+    const workspace = { id: 'ws', defaultEnvironmentId: 'env_ws', sessionIds: [session.id] };
+    ctx.provide('workspaceRegistry', {
+      get: () => workspace,
+      list: () => [workspace],
+      environments: { mainDirectory: () => repo },
+    });
     const denied = { session: { id: 'denied', header: { id: 'denied', cwd: repo } } };
     denied.ctx = createScope(ctx, denied).ctx;
     if (fault.startsWith('denied')) workspace.sessionIds.push(denied.session.id);

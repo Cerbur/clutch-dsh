@@ -786,6 +786,7 @@ test('real official SessionPanel integration: resolves localized title, pauses o
   const slotListeners = new Set();
   const fakePanelCtx = {
     effect: fn => fn(),
+    inject: () => () => {},
     on: () => () => {},
     remote: { $host: { home: '/home/user' } },
     locale: {

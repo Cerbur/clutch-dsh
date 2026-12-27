@@ -78,9 +78,14 @@ async function graph(t, root) {
   ctx.provide('agentDefaultModel', {
     currentSelection: () => defaultModel, saveSelection: () => assert.fail('cannot change deployment default'),
   });
-  const workspace = { id: 'ws', path: path.join(dir, 'repo'), sessionIds: [],
+  const workspace = { id: 'ws', defaultEnvironmentId: 'env_ws', path: path.join(dir, 'repo'), sessionIds: [],
     async attachSession(id) { this.sessionIds.push(id); } };
-  ctx.provide('workspaceRegistry', { get: () => workspace, list: () => [workspace], archivedSessionIds: [] });
+  ctx.provide('workspaceRegistry', {
+    get: () => workspace,
+    list: () => [workspace],
+    environments: { mainDirectory: () => path.join(dir, 'repo') },
+    archivedSessionIds: [],
+  });
   const worktrees = createRequire(path.join(root, 'packages/experimental/worktree/package.json'));
   const fs = await import(pathToFileURL(worktrees.resolve('@deepseek-ai/dsh-fs-local')).href);
   await ctx.plugin(fs.default, { cwd: workspace.path });

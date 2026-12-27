@@ -180,10 +180,15 @@ export async function requireWorkspace(
   options: { readonly allowMissingRoot?: boolean } = {},
 ): Promise<DshWorkspaceSummary> {
   const workspace = await context.dsh.getWorkspace(workspaceId);
-  if (!workspace || workspace.workspaceId !== workspaceId || !path.isAbsolute(workspace.rootPath)) {
+  if (
+    !workspace ||
+    workspace.workspaceId !== workspaceId ||
+    typeof workspace.rootPath !== 'string' ||
+    !path.isAbsolute(workspace.rootPath)
+  ) {
     throw providerError('WORKSPACE_NOT_FOUND', `Workspace is missing or has a non-absolute root: ${workspaceId}`, {
       workspaceId,
-      rootPath: workspace?.rootPath ?? '',
+      rootPath: typeof workspace?.rootPath === 'string' ? workspace.rootPath : '',
     });
   }
   const rootPath = path.resolve(workspace.rootPath);
@@ -203,10 +208,10 @@ export async function requireWorkspaceForRead(
 
 /** Reject Git-dependent reads when the tolerated Workspace root is not an available directory. */
 export async function requireWorkspaceRoot(workspace: DshWorkspaceSummary): Promise<void> {
-  if (!path.isAbsolute(workspace.rootPath)) {
+  if (typeof workspace.rootPath !== 'string' || !path.isAbsolute(workspace.rootPath)) {
     throw providerError('WORKSPACE_NOT_FOUND', `Workspace root has a non-absolute path: ${workspace.rootPath}`, {
       workspaceId: workspace.workspaceId,
-      rootPath: workspace.rootPath,
+      rootPath: typeof workspace.rootPath === 'string' ? workspace.rootPath : '',
     });
   }
   const rootState = await inspectWorkspaceRoot(workspace.workspaceId, workspace.rootPath);
