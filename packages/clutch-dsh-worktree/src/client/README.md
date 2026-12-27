@@ -79,7 +79,7 @@ architecture, source-of-truth rules, sidecar ownership and module responsibiliti
 - Session permissions remain owned by DSH. There is no plugin-specific preset, confirmation, permission RPC, icon decoration or cleanup normalization. Historical saved policies remain unchanged.
 - `worktree-view.ts` and `WorktreeSurface.tsx` own browser view state and action orchestration. They render Workspace → Worktree → Session and call the injected manager for Worktree operations.
 - `view/activity-filter.ts` owns the browser-only activity-range predicate shared by the header selector and the tree. It reads native Session and Workspace facts plus the Worktree acquisition facts the management record already carries (running, pending interaction, `updatedAt`, Workspace `createdAt` and title, Worktree `createdAt`/`importedAt`), adds no RPC, Git read, new Sidecar field or DSH membership change, and hides rows without unbinding or archiving them. The browser-local `showInactiveStructure` preference defaults to true and keeps structure and management actions visible; turning it off also filters structure, except that a Workspace created inside the range, a Worktree acquired inside the range together with its owning Workspace, and the pinned automatic `default-workspace` still survive. Archived Worktrees reuse the same acquisition predicate. The browser-local `keepDefaultWorkspaceVisible` preference defaults to true and can be unchecked; a renamed automatic Workspace is no longer recognized, matching DSH. Missing persisted values use the defaults, while an explicit false is preserved. Session rows are filtered either way. Counts exclude all blank and archived Sessions, including a visible current blank Session. `surface/state/useActivityFilter.ts` adds the shared view-store preferences (selected range, visible ranges, inactive structure, default Workspace pin), the one-minute clock and the per-range counts. The bar's right-edge checklist menus are browser-local: checking a range only adds a tab and never changes Host state.
-- Local Session rows read `projectionValues.forgeWorktree` from the existing native Session
+- Local Session rows read `projectionValues.sessionWorktree` from the existing native Session
   list to render a trailing branch icon and localized branch tooltip. Managed/archived Worktree
   groups already label their checkout and do not duplicate this icon. No sidecar inference,
   additional subscription/RPC, or historical Session migration is involved; a null/absent
@@ -99,7 +99,7 @@ The Client does not read `ctx.remote.worktreeManager`, import or traverse the ge
 ## DSH Client boundary
 
 The browser Consumer uses the split Controller/Store graph introduced in
-`dsh-v0.1.2-rc.1`; the minimum supported graph is `dsh-v0.3.0-rc.1` and the development/validation graph is `dsh-v0.3.0-rc.1`. Browser-local
+`dsh-v0.1.2-rc.1`; the minimum supported graph is `dsh-v0.4.0-rc.1` and the development/validation graph is `dsh-v0.4.0-rc.1`. Browser-local
 stores import `createSnapshotStore` and `defineStore` from
 `@deepseek-ai/dsh-client-store`. The removed monolithic Client runtime entry is not probed or
 used as a fallback.
@@ -225,6 +225,18 @@ multi-Workspace changes read only the affected set. Targeted results are merged 
 projection so unrelated ready Workspaces remain visible while a replacement read is pending or
 fails with a retryable target-scoped error. The modal loader adds its own callback-generation guard
 on top of the shared reader so an obsolete modal request cannot update modal state.
+
+Ready `WorkspaceView.path` updates (from DSH `0.4.0-rc.1` environment updates) invalidate only the
+affected Workspace in the shared `WorktreeViewReader` using a snapshot-scoped
+`workspacePathChangeId`, and forward that notification through
+`sectionResources.notifyWorkspacePathChange`, so the Context projection, Worktree Surface, and any
+active Current Session Worktree panel share one invalidation and one replacement read (while
+restarting any active `'main'` Git watch for that Workspace). Pending list phases suppress
+invalidation without overwriting confirmed baselines, while seeding newly appeared pending Workspaces
+so a path change before `ready` still invalidates on settlement. When a non-current Workspace's path
+changes in a ready snapshot, the Context projection marks that Workspace stale in the reader and
+notifies any active Session panel for that Workspace without refreshing the active Session's header
+context or issuing an RPC for the header until that Workspace is selected.
 
 The native Workspace listener used by Fork recovery has a separate structural signature. It tracks
 Workspace identity and membership only for Fork-related parent/child Sessions. Title, path, order,
@@ -693,18 +705,15 @@ Source unmount revokes recovery actions. Toast dismissal advances the queue inde
 `WORKSPACE_ROOT_MISSING`, including a wrapped cause or the sole cause of batch failures,
 stays in diagnostics. The plugin restart advisory has its own connection lifecycle.
 The native settings.section seat exposes General and Errors & recovery tabs. The Worktree
-navigation entry reuses the sidebar's `IconBranchOutline16`. Because the current DSH shell has
-no section-icon slot, a browser overlay portals the native icon into the uniquely labelled
-Worktree row inside the settings modal and hides its default gear with a scoped marker.
-Closing the modal or disposing the overlay releases the portal and restores native presentation.
-Ambiguous labels or changed shell markup retain the default icon. Browser-memory
+navigation entry registers `IconBranchOutline16` directly through the official
+`settings.section.icon` slot (`id: 'clutch-dsh-worktree'`). Browser-memory
 diagnostics outlive toast dismissal and source unmount. Each entry includes contextual names/paths,
 localized problem/recovery copy, original code/message/details (including Git stderr) and live
 scoped actions. Unmounted sources become inactive and revoke callbacks; absence of a reported
 error moves the record into history, not proof that a retry succeeded. An occurrence ID held by a live view can reattach its original diagnostic after history trimming. The 100-entry limit excludes active recoveries and pending toasts; Clear history preserves active recoveries, and page reload clears all.
-The toast's sole action opens the Worktree section through the native rc.1 Settings shell's
-shared viewing store (the winning sidebar.settings ledger entry); it keeps operation dialogs
-mounted so their retry controls remain live. An unavailable store falls back to the written
+The toast's sole action opens the Worktree section through DSH 0.4.0-rc.1+'s `settingsNavigation`
+service; it keeps operation dialogs
+mounted so their retry controls remain live. An unavailable service falls back to the written
 settings navigation path. Settings navigation changes only browser viewing state.
 Git command argv is excluded from toast grouping when shared stderr identifies the root cause;
 independent operations retain their own records. Toasts include the settings navigation path.
@@ -750,12 +759,19 @@ and runtime cycles inside the new implementation directories.
 
 ### Browser-local expansion state
 
-The Client persists the open Workspace plus Main and Worktree expansion exceptions under
-clutch-dsh-worktree.expand-state in browser-local storage. Only one Workspace is open at a
+The Client persists the open Workspace, the optional `allowMultipleWorkspaces` mode switch, plus Main and Worktree expansion exceptions under
+clutch-dsh-worktree.expand-state in browser-local storage. By default (`allowMultipleWorkspaces`
+omitted/false), only one Workspace is open at a
 time: openWorkspaceExclusive removes the selected ID and collapses every other known Workspace,
 so one Workspace owns the tree body and the sidebar stays focused. Missing Main or Worktree IDs
 are expanded by default. The first uncollapsed Workspace is the open one when no current-Session
-reveal applies.
+reveal applies. When **Settings → Worktree → General → Allow expanding multiple Workspaces**
+sets `allowMultipleWorkspaces: true` on the same entry-shared store, toggling a Workspace updates
+only that Workspace without collapsing others, and current-Session reveal temporarily expands a
+collapsed Workspace without mutating persisted collapse records or closing other open Workspaces.
+Turning the switch back off converges deterministically to the current Session's revealed
+Workspace when active, otherwise the first expanded Workspace in list order (or all collapsed
+when none are open), clearing transient five-row overflow state on newly collapsed Workspaces.
 The five-row Session overflow control remains transient,
 and parent collapse clears its affected temporary group state. The header's Collapse All
 action targets every Workspace, Main group, and Worktree except the Workspace and Worktree

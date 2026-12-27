@@ -75,6 +75,9 @@ dsh plugin --profile web add /absolute/path/to/clutch-dsh/packages/clutch-dsh-wo
 铃铛打开跨 Workspace 的**活跃会话**列表，包括运行中的任务、等待交互和完成后未读的会话，
 点击即可跳转。分组超过五个会话时使用**展开更多**；**全部折叠**会保留当前会话所在分组展开。
 
+默认情况下，同一时间只展开一个 Workspace。如需同时保持多个 Workspace 展开，开启**设置 → Worktree → 通用 → 允许同时展开多个 Workspace**。
+该开关默认关闭，并在当前浏览器中记忆。
+
 ### 创建或导入 Worktree
 
 1. 打开 Local/Main 或 Worktree 菜单，选择**创建 Worktree**。
@@ -170,7 +173,7 @@ Local/Main Dashboard 的**管理 Worktree**支持批量操作。清理或移出�
 
 | 组件 | 要求 |
 | --- | --- |
-| DSH Host、Client 与工作区路径工具包 | `>=0.3.0-rc.1`，含 Session Store、Session Status 和官方会话面板 |
+| DSH Host、Client 与工作区路径工具包 | `>=0.4.0-rc.1`，含 Session Store、Session Status 和官方会话面板 |
 | Git | `>=2.20.0`，可在 `PATH` 中使用；创建需要已有初始提交的仓库 |
 | Node.js | `^24.22.3 \|\| >=26.13.1` |
 | 文件系统 | Windows 或 macOS 本地路径；网络或特殊文件系统可能不支持 |

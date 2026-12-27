@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { Service, type Context } from '@deepseek-ai/cordis';
 import {
   registerWorktreeInstructions,
@@ -211,6 +212,8 @@ export class WorktreeRemoteService extends TypertRemoteService {
       }
       return !!workspace && !!session && session.sessionId === input.sessionId &&
         session.workspaceId === input.workspaceId &&
+        typeof workspace.rootPath === 'string' && path.isAbsolute(workspace.rootPath) &&
+        typeof session.cwd === 'string' && path.isAbsolute(session.cwd) &&
         !bindings.some((binding) => binding.sessionId === input.sessionId) &&
         await samePhysicalPath(session.cwd, workspace.rootPath);
     });
@@ -261,7 +264,10 @@ export class WorktreeRemoteService extends TypertRemoteService {
   private async validateToolSettingsScope(scope: WorktreeToolSettingsScope): Promise<void> {
     if (scope.kind === 'general') return;
     if (scope.kind === 'local') {
-      if (!scope.workspaceId || !(await this.dsh.getWorkspace(scope.workspaceId)))
+      if (!scope.workspaceId)
+        throw new Error('Workspace is unavailable. Reopen its Dashboard.');
+      const workspace = await this.dsh.getWorkspace(scope.workspaceId);
+      if (!workspace || typeof workspace.rootPath !== 'string' || !path.isAbsolute(workspace.rootPath))
         throw new Error('Workspace is unavailable. Reopen its Dashboard.');
       return;
     }

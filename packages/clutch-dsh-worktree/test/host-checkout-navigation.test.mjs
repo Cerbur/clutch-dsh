@@ -24,9 +24,13 @@ async function fixture(t) {
   git('init', '-b', 'main');
   git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--allow-empty', '-m', 'fixture');
   git('branch', 'next');
-  const workspace = { id: 'ws', path: root, sessionIds: [] };
+  const workspace = { id: 'ws', defaultEnvironmentId: 'env_ws', sessionIds: [] };
   const ctx = new Context();
-  ctx.provide('workspaceRegistry', { get: (id) => id === 'ws' ? workspace : undefined, list: () => [workspace] });
+  ctx.provide('workspaceRegistry', {
+    get: (id) => id === 'ws' ? workspace : undefined,
+    list: () => [workspace],
+    environments: { mainDirectory: () => root },
+  });
   ctx.provide('sessions', { get: () => undefined, list: () => [] });
   ctx.provide('sessionPersistence', { list: async () => [] });
   t.after(async () => {

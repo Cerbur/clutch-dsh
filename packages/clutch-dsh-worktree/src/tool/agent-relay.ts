@@ -7,7 +7,7 @@ import type { CallingAgent } from './types.js';
 
 // Same native relay record used by DSH subagents/Teams. A local map key keeps
 // this Host adapter independent of the subagent service's Context type graph.
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/message' {
   interface MessageSourceMap {
     'clutch-worktree-agent-relay': {
       readonly kind: 'agent-message';

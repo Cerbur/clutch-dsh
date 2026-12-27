@@ -28,13 +28,14 @@ import { RestartToast } from './surface/components/RestartToast.js';
 import { WorktreeHeaderContext } from './context/WorktreeContext.js';
 import { switchViewMode } from './view/view-mode-dispatch.js';
 import { IconDashboard } from './dashboard/dashboard-icon.js';
+import { IconBranchOutline16 } from './dsh-icons.js';
 import {
   WorktreeSessionSection,
   WorktreeSectionSource,
   type WorktreeSectionDialog,
   type WorktreeSectionDialogsProps,
 } from './dashboard/WorktreeSessionSection.js';
-import { createSessionPanelResources } from './dashboard/session-panel-resources.js';
+import { createSessionPanelResources, type SessionPanelResources } from './dashboard/session-panel-resources.js';
 import { createSessionPanelPreference } from './dashboard/session-panel-preference.js';
 import { DashboardHeaderAction } from './dashboard/DashboardHeaderAction.js';
 import type { DashboardRecord, DashboardSelection } from './dashboard/dashboard-selection.js';
@@ -43,7 +44,6 @@ import { WorktreeOverlay } from './overlay/WorktreeOverlay.js';
 import type { WorktreeSurfaceInjected } from './surface/types.js';
 import { workspaceSidebarMount } from './view/sidebar-workspace-slot.js';
 import { WorktreeSettings } from './settings/WorktreeSettings.js';
-import { WorktreeSettingsNavIcon } from './settings/WorktreeSettingsNavIcon.js';
 import { installWorktreeCommandActivity } from './command-activity.js';
 import { installWorktreeSteerActivity, WORKTREE_STEER_TARGET } from './steer/steer-activity.js';
 import { SteerDock } from './steer/SteerDock.js';
@@ -328,14 +328,6 @@ export function apply(ctx: Context): void {
       return { steer: ctx.uiConversation.binding(binding).target(WORKTREE_STEER_TARGET) };
     },
   }, SteerDock));
-  ctx.effect(
-    () => slots.inject('shell.overlay', () => slots.register({
-      name: 'shell.overlay',
-      id: 'clutch-dsh-worktree-settings-icon',
-      locale: WORKTREE_NS,
-    }, WorktreeSettingsNavIcon)),
-    'clutch-dsh-worktree: settings icon cleanup',
-  );
   ctx.effect(() => {
     const notice = restartNotice;
     const check = () => void notice.check();
@@ -359,11 +351,15 @@ export function apply(ctx: Context): void {
     };
   }, 'clutch-dsh-worktree: restart reminder');
   const virtualWorkspaceMembership = createVirtualWorkspaceMembership(ctx.workspaces.list);
+  let sessionPanelResources: SessionPanelResources | undefined;
   const contextProjection = createWorktreeContextProjection({
     sessions: sessions.list,
     workspaces: ctx.workspaces.list,
     viewReader,
     storeFactory: createSnapshotStore,
+    onWorkspacePathChange: (workspaceId, changeId) => {
+      sessionPanelResources?.notifyWorkspacePathChange(workspaceId, changeId);
+    },
   });
   const toolChanges = createWorktreeToolChangeMonitor({
     read: (revision, signal) => manager.watchToolChanges(revision, signal),
@@ -393,6 +389,7 @@ export function apply(ctx: Context): void {
   void contextProjection.refresh();
   const viewStore = createWorktreeViewStore();
   const panelPreference = createSessionPanelPreference(createSnapshotStore);
+  const expandState = createWorktreeExpandStateStore(createSnapshotStore);
   slots.inject('settings.section', () =>
     slots.register({
       name: 'settings.section',
@@ -400,10 +397,15 @@ export function apply(ctx: Context): void {
       order: 36,
       locale: WORKTREE_NS,
       label: () => ctx.locale.bind(WORKTREE_NS)('settings.title'),
-    }, (props) => createElement(WorktreeSettings, { ...props, manager, panelPreference })),
+    }, (props) => createElement(WorktreeSettings, { ...props, manager, panelPreference, expandState })),
+  );
+  slots.inject('settings.section.icon', () =>
+    slots.register({
+      name: 'settings.section.icon',
+      id: 'clutch-dsh-worktree',
+    }, (props) => createElement(IconBranchOutline16, { size: props.size })),
   );
   ctx.effect(() => () => worktreeNotifications.dispose(), 'clutch-dsh-worktree: diagnostics cleanup');
-  const expandState = createWorktreeExpandStateStore(createSnapshotStore);
   const sessionOrder = createWorktreeSessionOrderStore(createSnapshotStore);
   ctx.effect(() => () => sessionOrder.dispose(), 'clutch-dsh-worktree: Session order cleanup');
 
@@ -637,10 +639,12 @@ export function apply(ctx: Context): void {
   );
 
   const sectionResources = createSessionPanelResources(manager, viewReader, toolChanges.subscribe);
+  sessionPanelResources = sectionResources;
   ctx.effect(() => {
     const offReset = ctx.on('connection/reset', () => sectionResources.reset());
     return () => {
       offReset();
+      if (sessionPanelResources === sectionResources) sessionPanelResources = undefined;
       sectionResources.dispose();
     };
   }, 'clutch-dsh-worktree: Session section resources');
@@ -728,7 +732,9 @@ export function apply(ctx: Context): void {
           currentSessionDirectory: () => nativeChangesScreen(),
           openNativeChanges: (record, sessionIds, isCurrent, openSession, confirm, baseSelection) =>
             nativeChanges.open(record, sessionIds, isCurrent, openSession, confirm, baseSelection),
-          openErrorSettings: () => openWorktreeErrorSettings(ctx.slots),
+          openErrorSettings: () => openWorktreeErrorSettings(
+            ctx.get('settingsNavigation') as { readonly open?: (target: { readonly section: string }) => void } | undefined,
+          ),
           openResource: (address: string, options?: { line?: number }) => {
             const sidebar = sidebarRightController(ctx);
             if (sidebar && typeof sidebar.openResource === 'function') {

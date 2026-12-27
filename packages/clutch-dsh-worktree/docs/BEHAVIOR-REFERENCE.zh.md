@@ -58,8 +58,26 @@ Worktree 不会下载 Forge，也不会覆盖单独关闭的组件。创建 Sess
 使用滚轮或触控板时，向下滚动先移走导航再滚动 Worktree 列表；向上滚动先让列表回到顶部。Workspace 文件夹图标和展开时旋转的
 三角标与 DSH 原生一致，并与原生 Workspace 列表对齐。Worktree 标题采用原生 Workspace 标题的
 字体。工具栏和活跃会话筛选器与列表行采用一致的水平内边距，筛选器分隔线下方保留少量间隔。Workspace 和 Worktree 行采用紧凑的图标与名称间距及层级缩进。
-同一时间只展开一个 Workspace，并由它承载 Local/Main、Worktree 与 Session 树，让侧栏保持聚焦。
-选择其他 Workspace 会收起前一个；再次选择当前 Workspace 会收起它的树。收起的 Workspace 行在
+默认情况下，同一时间只展开一个 Workspace，并由它承载 Local/Main、Worktree 与 Session 树，让侧栏保持聚焦。
+选择其他 Workspace 会收起前一个；再次选择当前 Workspace 会收起它的树。如需同时保持多个 Workspace
+展开，可在**设置 → Worktree → 通用 → 允许同时展开多个 Workspace**开启该选项（默认关闭，
+随展开状态保存在当前浏览器的 `clutch-dsh-worktree.expand-state` 中，不写入 DSH 或插件 Sidecar）。
+
+- **开启后**：手动展开某个已收起的 Workspace 会保留其他已展开的 Workspace，每个 Workspace 仍可
+  独立收起（收起时仅清除该 Workspace 的临时五行溢出展开状态）。选择 Session 或跨 Workspace
+  切换会话会保留已手动展开的 Workspace；导航到已收起 Workspace 中的 Session 时，会临时展开该
+  Workspace 及其会话路径，不会收起其他已展开的 Workspace，也不会改写持久化的折叠记录，且手动
+  收起可抑制本次会话的临时展开。若切换会话使临时展开的 Workspace 自动收起，下次打开时其中的
+  分组恢复为五行。在同一 Workspace 内切换会话会保留**展开更多**状态。
+  刷新页面和定向列表刷新会恢复并保留多展开偏好与已展开的 Workspace。
+  **全部折叠**仍折叠无关 Workspace 与 Worktree、保留当前 Session 所在分组展开，且不会关闭该开关。
+- **切回关闭（恢复单 Workspace 展开）**：侧栏立即恢复为最多展开一个 Workspace，并在 Workspace
+  列表就绪后持久化单一展开选择：若当前 Session 所属 Workspace 的自动展开仍处于激活状态（未被手动
+  收起），保留当前 Session 所属 Workspace；否则保留当前按列表顺序排在最前的已展开 Workspace；
+  若所有 Workspace 均已收起，则保持全部收起。被本次切回收起的 Workspace 会清除其临时五行溢出
+  状态。若浏览器存储不可用，该偏好回退为当前页面内存态，不报错也不改动 DSH 或 Sidecar 数据。
+
+收起的 Workspace 行在
 操作区显示一个聚合状态指示：Session 运行中时使用原生转圈，等待审批（或其他交互）时为黄色
 圆点，未读完成时为绿色圆点，便于在不打开该 Workspace 的情况下提示切换。
 Workspace 与 Session 标题保持常规字重，展开的 Workspace 和当前 Session 也不加粗；
@@ -443,6 +461,11 @@ Dashboard Overview，右侧常显基线编辑铅笔按钮）、**领先 / 落后
 首次加载（含 Workspace 列表 pending 阶段）使用行内占位；刷新保留 ready 事实直到新事实或显式目标错误到达。
 健康的 Local 仅读取实时文件，不附加冗余状态提示。
 
+在 DSH `0.4.0-rc.1` 上，当已就绪（`ready`）列表快照中的 Workspace 默认环境目录发生变化时，
+仅刷新该 Workspace 的 Worktree 侧栏列表、Session 标题栏上下文及活跃的当前 Session Worktree 面板
+（共享一次读取，并重启该 Workspace 活跃的 Local/Main Git 监听），其他已就绪的 Workspace
+保持可见且不受影响。`pending` 或 `loading` 列表重放会保留现有视图，并将刷新推迟到列表就绪后再执行。
+
 已核对版本中，折叠分栏仍挂载正文，仅通过 `hidden` 隐藏。
 插件在折叠、官方面板开始退出或 Dashboard 覆盖原生主区域时暂停 Workspace 读取、Git 监听与 60 秒兜底轮询，卸载时释放。
 重新展开只重新校验所属 Workspace；连接重置后立即重启退避中的监听并重验活跃 Workspace。消费者退役后的迟到响应不能发起后续读取。
@@ -738,8 +761,8 @@ Worktree 设置采用 DSH 原生 Tab、状态标签和紧凑按钮。说明文�
 
 | 组件            | 要求                                                                                                                                        |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| DSH Client      | `>=0.3.0-rc.1`，需要 Session/Workspace Controller 和 Client Store                                                                           |
-| DSH Host        | `>=0.3.0-rc.1`，需要 Typert Gateway `/api` connection 和 subprocess capability                                                              |
+| DSH Client      | `>=0.4.0-rc.1`，需要 Session/Workspace Controller 和 Client Store                                                                           |
+| DSH Host        | `>=0.4.0-rc.1`，需要 Typert Gateway `/api` connection 和 subprocess capability                                                              |
 | Git             | `>=2.20.0`，必须已安装且可在 `PATH` 中使用                                                                                                  |
 | Node.js         | `^24.22.3 \|\| >=26.13.1`，与最低支持的 DSH 版本一致 |
 | Host filesystem | 支持使用普通 Windows 和 macOS 本地路径保存 sidecar 与 Git Worktree 数据；网络、特殊或别名路径较多的文件系统可能不支持持久化同步或身份校验。 |
@@ -770,7 +793,7 @@ Worktree 设置采用 DSH 原生 Tab、状态标签和紧凑按钮。说明文�
   recovery-needed 状态会保持可见并支持重试。
 - Worktree 健康状态通过 branch icon 的颜色显示：ready 使用 success（绿色）状态色，branch drift 使用警告色，repair/recovery-needed 使用错误色。即使 hover 时 icon 被 disclosure control 替换，本地化健康状态标签仍可供辅助技术读取。
 - 新创建或新导入的 Worktree 会插入所属 Workspace 的 Worktree 列表队头；已有 Worktree 顺序保持不变，Main 固定在第一位。
-- 将当前打开的 Workspace 以及 Main 和 Worktree 的展开选择保存到浏览器本地存储；Session 五行溢出展开保持临时状态，并在刷新或父级折叠后重置。**Collapse All** 会折叠其他无关节点并保留当前 Session 所在的 Workspace 与 Worktree 展开。
+- 将当前打开的 Workspace 以及 Main 和 Worktree 的展开选择保存到浏览器本地存储；Session 五行溢出展开保持临时状态，并在刷新或父级折叠后重置。开启**设置 → Worktree → 通用 → 允许同时展开多个 Workspace**后，该偏好随展开状态保存在同一浏览器本地存储中，在手动展开、会话导航与刷新期间保留多个已展开 Workspace，直至关闭开关恢复单展开。**Collapse All** 会折叠其他无关节点并保留当前 Session 所在的 Workspace 与 Worktree 展开。
 - 活跃范围是对原生 Session 事实的展示层过滤，只隐藏行：不归档、不解绑、不删除，也不追加 Git 或 Host 读取。被隐藏的 Workspace 或 Worktree 仍留在插件索引中，Session 与绑定保持不变。
 - 面板打开时，范围计数与范围边界最多每分钟重算一次，因此 Session 离开滚动窗口后最多还会显示一分钟。
 - 当前 Session 不在可见树中时，会高亮匹配行并临时展开定位；如果行已在可见区域内，不会移动导航滚动位置，否则只移动足够显示它的位置。且不改变已保存的展开选择。

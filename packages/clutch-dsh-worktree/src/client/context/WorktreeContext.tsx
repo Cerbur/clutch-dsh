@@ -65,7 +65,7 @@ export function WorktreeHeaderContext({
   t,
 }: WorktreeHeaderContextProps) {
   const state = useWorktreeContext((snapshot) => snapshot);
-  const cwd = useProjection('workingDirectory');
+  const cwd = useProjection('workingDirectory') ?? undefined;
   if (state.sessionId !== sessionId) return null;
   const value = resolveHeaderCheckout(state.value, state.checkout, cwd);
   return value ? <WorktreeContextLabel value={value} t={t} /> : null;

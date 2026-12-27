@@ -385,6 +385,46 @@ test('General settings visibility switch controls the shared section preference 
   } finally { h.dispose(); }
 });
 
+test('General settings multi-Workspace expand switch controls the shared expand-state store in both languages', async () => {
+  const source = await readFile(new URL('../src/client/settings/WorktreeSettings.tsx', import.meta.url), 'utf8');
+  let snapshot = { collapsedWorkspaceIds: {}, collapsedMainWorkspaceIds: {}, collapsedWorktreeIds: {} };
+  const expandState = {
+    getSnapshot: () => snapshot,
+    subscribe: () => () => {},
+    actions: {
+      setAllowMultipleWorkspaces: (allow) => {
+        snapshot = allow ? { ...snapshot, allowMultipleWorkspaces: true } : {
+          collapsedWorkspaceIds: snapshot.collapsedWorkspaceIds,
+          collapsedMainWorkspaceIds: snapshot.collapsedMainWorkspaceIds,
+          collapsedWorktreeIds: snapshot.collapsedWorktreeIds,
+        };
+      },
+    },
+  };
+  const h = hookHarness(source, {
+    '@deepseek-ai/dsh-client-ui-primitives': { Switch: 'switch', Button: 'button', SegmentedTabs: 'tabs', Tag: 'tag' },
+    '../view/worktree-error-copy.js': { formatWorktreeViewError },
+    './diagnostics.js': { worktreeDiagnostics: createWorktreeDiagnostics() },
+    './ToolSettings.js': { ToolSettings: 'ToolSettings' },
+    '../PluginAttribution.js': { PluginAttribution: 'PluginAttribution' },
+    './settings.css': { default: {} },
+  });
+  const input = { t: key => en[key], close() {}, expandState };
+  try {
+    let node = h.render('WorktreeSettings', input);
+    let toggle = nodes(node).find(item => item.type === 'switch' && item.props.label === en['settings.multiWorkspaceExpand']);
+    assert.ok(toggle);
+    assert.equal(toggle.props.checked, false);
+    toggle.props.onChange(true);
+    node = h.render('WorktreeSettings', { ...input, t: key => zh[key] });
+    toggle = nodes(node).find(item => item.type === 'switch' && item.props.label === zh['settings.multiWorkspaceExpand']);
+    assert.ok(toggle);
+    assert.equal(toggle.props.checked, true);
+    toggle.props.onChange(false);
+    assert.equal(snapshot.allowMultipleWorkspaces, undefined);
+  } finally { h.dispose(); }
+});
+
 async function toolSettingsHarness(center = worktreeNotifications, timers) {
   const source = await readFile(new URL('../src/client/settings/ToolSettings.tsx', import.meta.url), 'utf8');
   return hookHarness(source, {

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import process from 'node:process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -9,15 +8,20 @@ import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { Context } from '@deepseek-ai/cordis';
-// Preserve the real legacy registry/SDK regression fixture explicitly. The
-// current graph is exercised by native-tool-activation/native-worktree-tool-lifecycle.
-import Commands from 'clutch-test-dsh-commands-legacy';
-import Tools, {
-  assertSupportedJsonSchema,
+import Commands from '@deepseek-ai/dsh-commands';
+import { createScope } from '@deepseek-ai/dsh-scope';
+import SystemPrompt from '@deepseek-ai/dsh-system-prompt';
+import {
+  PtcToolRegistry,
   jsonSchemaToTs,
   renderToolsSdk,
+} from '@deepseek-ai/dsh-tool-registry-ptc';
+import Tools, {
+  assertSupportedJsonSchema,
+  projectToolSchema,
   validateJsonSchemaValue,
-} from 'clutch-test-dsh-tools-legacy';
+} from '@deepseek-ai/dsh-tools';
+import { AgentToolRegistry, NativeToolRegistry, ToolStep } from '@deepseek-ai/dsh-tools/pipeline';
 import { registerWorktreeTools } from '../lib/tool/index.js';
 import { createWorktreeManager } from '../lib/manage/index.js';
 import { samePhysicalPath } from '../lib/provider/path-identity.js';
@@ -28,12 +32,6 @@ import { WORKTREE_TOOL_IDS } from '../lib/contract/tool-settings.js';
 import { providerError } from '../lib/provider/types.js';
 import { agentRelayMessage, relayMessageId } from '../lib/tool/agent-relay.js';
 import { assertPortableTool, discoverToolDeclarations } from './helpers/tool-contract.mjs';
-
-const requireTools = createRequire(import.meta.resolve('clutch-test-dsh-tools-legacy'));
-const { default: SystemPrompt } = await import('clutch-test-dsh-system-prompt-legacy');
-const { createScope } = await import(
-  pathToFileURL(requireTools.resolve('@deepseek-ai/dsh-scope')).href
-);
 
 test('delegation catalog avoids transcript polling and schema dialect noise', async (t) => {
   const f = await fixture(t);
@@ -434,10 +432,57 @@ test('malformed calls explain the mistake and show a correct invocation', async 
 async function fixture(t, overrides = {}) {
   const ctx = new Context();
   t.after(() => ctx.fiber.dispose());
+  ctx.provide('sessionProjections', { register: () => ({ stateOf: () => ({}), dispose: () => {} }) });
   await ctx.plugin(SystemPrompt, {});
-  if (overrides.toolMode === 'ptc') ctx.provide('ptcRuntime', { language: 'typescript' });
-  await ctx.plugin(Tools, { mode: overrides.toolMode ?? 'native' });
+  await ctx.plugin(Tools, {});
+  let ptc;
+  if (overrides.toolMode === 'ptc') {
+    ctx.provide('ptcRuntime', { language: 'typescript', programFormat: 'script' });
+    ptc = new PtcToolRegistry(ctx, { name: 'run_code', config: {}, host: 'bound' });
+    ptc.mountRoot();
+  } else {
+    ctx.tools.setRoot(new NativeToolRegistry());
+  }
   await ctx.plugin(Commands);
+  const liveAgents = new Map();
+  ctx.provide('agents', {
+    list: () => [...liveAgents.values()],
+    get: (id) => liveAgents.get(id),
+  });
+  const nativeExecute = ctx.tools.execute.bind(ctx.tools);
+  ctx.tools.execute = async (input) => {
+    if (Array.isArray(input?.calls)) return nativeExecute(input);
+    const batch = await nativeExecute({
+      calls: [{
+        type: 'tool-call',
+        id: input.callId ?? 'tool-1',
+        name: input.name,
+        arguments: input.arguments,
+      }],
+      agent: input.agent,
+      signal: input.signal,
+    });
+    return batch.results[0].result;
+  };
+  ctx.tools.schemas = (scope) => {
+    if (!ptc) {
+      return ctx.tools.getAll(scope).map((definition) => projectToolSchema(definition, false));
+    }
+    const toolStep = ToolStep.capture(ctx.tools, scope);
+    return [...toolStep.declarations, ...ptc.bindings(scope, toolStep)]
+      .map((definition) => projectToolSchema(definition, false));
+  };
+  const nativeAssemble = ctx.systemPrompt.assemble.bind(ctx.systemPrompt);
+  ctx.systemPrompt.assemble = async (context) => {
+    const owner = context?.agent ?? context?.scope;
+    const isAgent = owner !== null && typeof owner === 'object' && 'session' in owner;
+    const result = isAgent && context?.toolStep === undefined
+      ? await nativeAssemble({ ...context, toolStep: ToolStep.capture(ctx.tools, owner) })
+      : await nativeAssemble(context);
+    const { systemUpdates: _systemUpdates, ...presentation } = result;
+    void _systemUpdates;
+    return presentation;
+  };
   const calls = [];
   const records = [];
   const bindings = [];
@@ -513,6 +558,8 @@ async function fixture(t, overrides = {}) {
         const child = { id, session: { id } };
         child.ctx = createScope(ctx, child).ctx;
         childAgents.set(id, child);
+        liveAgents.set(id, child);
+        await ctx.parallel('agent/created', { agent: child, signal });
       }
       return childAgents.get(id);
     },
@@ -589,7 +636,21 @@ async function fixture(t, overrides = {}) {
     agent.ctx = createScope(inner, agent).ctx;
     other.ctx = createScope(inner, other).ctx;
   });
+  liveAgents.set(agent.id, agent);
+  liveAgents.set(other.id, other);
   const signal = new globalThis.AbortController().signal;
+  const prepare = async (owner = agent, prepSignal = signal) => {
+    try {
+      await ctx.parallel('agent/created', { agent: owner, signal: prepSignal });
+    } catch (error) {
+      if (error instanceof AggregateError && error.errors.length === 1) throw error.errors[0];
+      throw error;
+    }
+  };
+  if (!overrides.deferAgents) {
+    await prepare(agent);
+    await prepare(other);
+  }
   const enable = (rawInput = '', owner = agent) =>
     ctx.commands.find(owner, 'cluworktree').handler({
       agent: owner,
@@ -623,6 +684,7 @@ async function fixture(t, overrides = {}) {
     relayInputs,
     headers,
     enable,
+    prepare,
     run,
     signal,
     step: async (owner = agent, decision = { kind: 'enter', messages: [] }) => {
@@ -709,14 +771,14 @@ test('assembly refresh runs downstream transformations once and honors invocatio
   const controller = new globalThis.AbortController();
   controller.abort(new Error('Cancelled initial assembly'));
   await assert.rejects(
-    f.ctx.systemPrompt.assemble({ agent: f.agent, scope: f.agent, signal: controller.signal }),
+    f.prepare(f.agent, controller.signal),
     /Cancelled initial assembly/,
   );
   assert.equal(transformed, 1);
 });
 
 for (const toolMode of ['native', 'ptc'])
-test(`legacy ${toolMode} assembly isolates automatic data probes and preserves cancellation`, async (t) => {
+test(`${toolMode} admission isolates automatic data probes and preserves cancellation`, async (t) => {
   let failure;
   let active = false;
   let cancel;
@@ -727,6 +789,7 @@ test(`legacy ${toolMode} assembly isolates automatic data probes and preserves c
   };
   const f = await fixture(t, {
     toolMode,
+    deferAgents: true,
     settings: {
       read: async () => { fail('settings'); return { enabled: active, tools: WORKTREE_TOOL_IDS }; },
       subscribe: () => () => {},
@@ -745,6 +808,7 @@ test(`legacy ${toolMode} assembly isolates automatic data probes and preserves c
     execute: async () => ({ ok: true }),
   });
   for (active of [false, true]) for (failure of ['listBindings', 'settings', 'listWorktrees', 'authorize']) {
+    await f.prepare(f.agent);
     const assembled = await f.ctx.systemPrompt.assemble({ agent: f.agent, scope: f.agent, signal: f.signal });
     assert.deepEqual(f.ctx.tools.schemas(f.agent).map((tool) => tool.name).sort(),
       toolMode === 'native' ? ['ordinary_native_tool'] : ['ordinary_native_tool', 'run_code']);
@@ -758,24 +822,28 @@ test(`legacy ${toolMode} assembly isolates automatic data probes and preserves c
   }
   for (failure of ['listBindings', 'settings', 'listWorktrees', 'authorize']) {
     cancel = new globalThis.AbortController();
-    await assert.rejects(f.ctx.systemPrompt.assemble({ agent: f.agent, scope: f.agent, signal: cancel.signal }), /Cancelled degraded assembly/);
+    await assert.rejects(f.prepare(f.agent, cancel.signal), /Cancelled degraded assembly/);
   }
 });
 
 for (const toolMode of ['native', 'ptc'])
-test(`legacy ${toolMode} admission preserves native Manager identity denials`, async (t) => {
+test(`${toolMode} admission preserves native Manager identity denials`, async (t) => {
   const denial = providerError('SESSION_CWD_MISMATCH', 'Native directory identity rejected');
   const f = await fixture(t, {
     toolMode,
+    deferAgents: true,
     settings: { read: async () => ({ enabled: true, tools: WORKTREE_TOOL_IDS }), subscribe: () => () => {} },
     manager: { resolveRuntimeCwd: async () => { throw denial; } },
   });
-  await assert.rejects(f.step(), (error) => error === denial);
+  const warnings = [];
+  t.mock.method(f.ctx.logger, 'warn', (...args) => warnings.push(args));
+  await f.prepare(f.agent);
   assert.equal(f.ctx.tools.schemas(f.agent).some((tool) => tool.name.startsWith('clutch_')), false);
+  assert.equal(warnings.some((args) => args.includes(denial)), true);
 });
 
 for (const toolMode of ['native', 'ptc'])
-test(`legacy ${toolMode} degraded probes retain reporting but do not bypass actual authorization or consume tokens`, async (t) => {
+test(`${toolMode} degraded probes retain reporting but do not bypass actual authorization or consume tokens`, async (t) => {
   let degraded = false;
   const f = await delegatedFixture(t, {
     toolMode,
@@ -792,13 +860,17 @@ test(`legacy ${toolMode} degraded probes retain reporting but do not bypass actu
   });
   degraded = true;
   const before = f.calls.length;
+  await f.prepare(f.child);
   const assembled = await f.ctx.systemPrompt.assemble({ agent: f.child, scope: f.child, signal: f.signal });
   assert.deepEqual(f.ctx.tools.schemas(f.child).map((tool) => tool.name).sort(),
     toolMode === 'native' ? ['clutch_report_result'] : ['clutch_report_result', 'run_code']);
   assert.match(JSON.stringify(assembled), /clutch_report_result/);
   const report = { status: 'completed', summary: 'Recovery verified' };
   await assert.rejects(f.reportTool.execute(report, { agent: f.child, signal: f.signal }), /WORKTREE_STORE_CORRUPT/);
-  await assert.rejects(f.ctx.tools.get('clutch_send_message', f.agent).execute(
+  const sendTool = toolMode === 'ptc'
+    ? f.ctx.tools.getRegistration('clutch_send_message', f.agent)
+    : f.ctx.tools.get('clutch_send_message', f.agent);
+  await assert.rejects(sendTool.execute(
     { sessionId: 'child', prompt: 'Blocked follow-up', mode: 'queue' }, { agent: f.agent, signal: f.signal },
   ), /WORKTREE_STORE_CORRUPT/);
   assert.equal(f.calls.length, before, 'no report or follow-up can be delivered while authorization is unavailable');
@@ -903,11 +975,13 @@ test('automatic selection 2/3/4 and command selection 1/2/3 form a deduplicated 
     await settings.read({ kind: 'general' }));
   const scope = { kind: 'worktree', workspaceId: 'ws', worktreeId: 'wt' };
   await settings.update(scope, { enabled: true, tools: WORKTREE_TOOL_IDS.slice(1, 4) }, await settings.read(scope));
-  const f = await fixture(t, { settings });
+  const f = await fixture(t, { settings, deferAgents: true });
   f.records.push({ workspaceId: 'ws', worktreeId: 'wt', branch: 'feature/demo',
     status: 'active', health: 'ready', absolutePath: '/worktree' });
   f.bindings.push({ workspaceId: 'ws', worktreeId: 'wt', sessionId: 'caller', status: 'active' });
   f.headers.set('caller', { sessionId: 'caller', workspaceId: 'ws', cwd: '/worktree' });
+  await f.prepare(f.agent);
+  await f.prepare(f.other);
   await f.step();
   assert.deepEqual(f.ctx.tools.schemas(f.agent).map((tool) => tool.name).sort(),
     [...WORKTREE_TOOL_IDS.slice(1, 4)].sort());
@@ -947,11 +1021,13 @@ test('Local injection follows native Workspace membership and remains isolated f
     [worktree, [WORKTREE_TOOL_IDS[5]]],
     [general, WORKTREE_TOOL_IDS.slice(0, 3)],
   ]) await settings.update(scope, { enabled: true, tools }, await settings.read(scope));
-  const f = await fixture(t, { settings: new WorktreeToolSettings(root) });
+  const f = await fixture(t, { settings: new WorktreeToolSettings(root), deferAgents: true });
   f.records.push({ workspaceId: 'ws', worktreeId: 'wt', branch: 'feature/demo',
     status: 'active', health: 'ready', absolutePath: '/worktree' });
   f.headers.set('other', { sessionId: 'other', workspaceId: 'ws', cwd: '/worktree' });
   f.bindings.push({ workspaceId: 'ws', worktreeId: 'wt', sessionId: 'other', status: 'active' });
+  await f.prepare(f.agent);
+  await f.prepare(f.other);
   await f.step();
   await f.step(f.other);
   assert.deepEqual(f.ctx.tools.schemas(f.agent).map((tool) => tool.name).sort(),
@@ -967,14 +1043,18 @@ test('Local automatic injection skips detached bindings and rejects a mismatched
     read: async (scope) => ({ enabled: scope.kind === 'local', tools: [WORKTREE_TOOL_IDS[0]] }),
     subscribe: () => () => {},
   };
-  const f = await fixture(t, { settings });
+  const f = await fixture(t, { settings, deferAgents: true });
   f.bindings.push({ workspaceId: 'ws', worktreeId: 'wt', sessionId: 'caller', status: 'detached' });
+  await f.prepare(f.agent);
   await f.step();
   assert.deepEqual(f.ctx.tools.schemas(f.agent), []);
   f.bindings.length = 0;
   f.headers.set('caller', { sessionId: 'caller', workspaceId: 'ws', cwd: '/elsewhere' });
-  await assert.rejects(f.step(), /cwd does not match/);
+  const warnings = [];
+  t.mock.method(f.ctx.logger, 'warn', (...args) => warnings.push(args));
+  await f.prepare(f.agent);
   assert.deepEqual(f.ctx.tools.schemas(f.agent), []);
+  assert.match(String(warnings[0]?.at(-1) ?? ''), /cwd does not match/);
 });
 
 test('delegates get only reporting by default, then explicit Worktree automatic selection', async (t) => {
@@ -1056,8 +1136,8 @@ test('native /cluworktree execution acknowledges activation and adds them to mod
 });
 
 test('/cluworktree reports registration failure and rolls back partial tools before allowing a retry', async (t) => {
-  const f = await fixture(t);
-  const prototype = Object.getPrototypeOf(f.ctx.tools);
+  const f = await fixture(t, { deferAgents: true });
+  const prototype = AgentToolRegistry.prototype;
   const register = prototype.register;
   let fail = true;
   prototype.register = function (definition) {
@@ -1785,6 +1865,7 @@ async function legacyCwdFixture(t, projected = false, toolMode = 'native') {
   f = await fixture(t, {
     dsh,
     toolMode,
+    deferAgents: true,
     manager: Object.fromEntries([
       'listBindings', 'listBranches', 'listWorktrees', 'createWorktree', 'createWorktreeAtCommit',
       'readSessionHead', 'updateWorktreeInstructions', 'bindSession', 'resolveRuntimeCwd',
@@ -1815,6 +1896,8 @@ async function legacyCwdFixture(t, projected = false, toolMode = 'native') {
   }
   const shardPath = sidecar.getShardPath('ws');
   const originalShard = await readFile(shardPath, 'utf8');
+  await f.prepare(f.agent);
+  await f.prepare(f.other);
   return { ...f, real, sidecar, root, nested, git, record, worktree, header,
     shardPath, originalShard };
 }
@@ -1955,10 +2038,9 @@ test('delegated Session pushes one bounded result through native admission witho
   assert.match(JSON.stringify(parentPrompt), /user need not name a tool/);
   assert.match(JSON.stringify(parentPrompt), /Do not poll/);
   assert.equal(
-    JSON.stringify(await f.ctx.systemPrompt.assemble({ scope: f.other })).includes(
-      'clutch-worktree:delegation',
-    ),
-    false,
+    (await f.ctx.systemPrompt.assemble({ scope: f.other }))
+      .sections.find((section) => section.name === 'clutch-worktree:delegation')?.text ?? '',
+    '',
   );
   const before = f.calls.filter(([kind]) => kind === 'prompt').length;
   const report = { status: 'completed', summary: 'Implemented', evidence: 'node --test: 4 passed' };
@@ -2063,12 +2145,20 @@ async function delegatedFixture(t, overrides = {}) {
   // PTC's callable surface is run_code; use its registered SDK handlers here
   // to exercise the same implementation while inspecting the assembled SDK.
   if (overrides.toolMode === 'ptc')
-    f.run = (name, args, owner = f.agent) => f.ctx.tools.get(name, owner).execute(args, { agent: owner, signal: f.signal });
+    f.run = (name, args, owner = f.agent) => f.ctx.tools.getRegistration(name, owner).execute(args, { agent: owner, signal: f.signal });
   await f.enable();
   const wt = await f.run('clutch_new_worktree', { name: 'feature/lifecycle' });
   const span = await f.run('clutch_span_worktree', { worktreeId: wt.worktreeId, prompt: 'Task' });
   const child = f.childAgents.get(span.sessionId);
-  return { ...f, child, wt, span, reportTool: f.ctx.tools.get('clutch_report_result', child) };
+  return {
+    ...f,
+    child,
+    wt,
+    span,
+    reportTool: overrides.toolMode === 'ptc'
+      ? f.ctx.tools.getRegistration('clutch_report_result', child)
+      : f.ctx.tools.get('clutch_report_result', child),
+  };
 }
 
 function consume(f, owner, requestId) {
@@ -2211,7 +2301,10 @@ test('consuming report tokens preserves native and PTC prompt assemblies across 
     const tool = f.reportTool;
     await f.run('clutch_report_result', { status: 'completed', summary: 'Done' }, f.child);
     assert.deepEqual(await assemble(), before);
-    assert.equal(f.ctx.tools.get('clutch_report_result', f.child), tool);
+    const currentReport = toolMode === 'ptc'
+      ? f.ctx.tools.getRegistration('clutch_report_result', f.child)
+      : f.ctx.tools.get('clutch_report_result', f.child);
+    assert.equal(currentReport, tool);
     consume(f, f.child, 'human-input');
     assert.deepEqual(await assemble(), before);
     consume(f, f.agent, 'human-follow-up');

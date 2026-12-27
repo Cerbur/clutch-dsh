@@ -163,6 +163,20 @@ test('keeps WORKSPACE_NOT_FOUND when a Workspace root is unusable but not confir
       (error) => error?.code === 'WORKSPACE_NOT_FOUND',
     );
 
+    // 缺失或非字符串 root（例如未适配的 Host 形状）必须返回领域错误，而不是未捕获的 Node TypeError。
+    const undefinedRootProvider = createWorktreeManager({
+      dsh: createDshReader({ rootPath: undefined }),
+      dshHome,
+    });
+    await expectCode(
+      undefinedRootProvider.readWorkspaceNavigation({ workspaceId: 'ws_one' }),
+      'WORKSPACE_NOT_FOUND',
+    );
+    await expectCode(
+      undefinedRootProvider.createWorktree({ workspaceId: 'ws_one', branch: 'main' }),
+      'WORKSPACE_NOT_FOUND',
+    );
+
     // root 存在但不是目录：同样不能被降级读取容忍或报告为目录缺失。
     const fileRoot = path.join(tempRoot, 'root-is-a-file');
     await writeFile(fileRoot, 'not a directory\n');

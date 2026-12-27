@@ -5,9 +5,9 @@ The requested DeepSeek Harness checkout is at
 `4878cdabd87d4041bdaff61d04c966883b9fd07a`; its package graph is
 `0.2.0-rc.1`. The plugin version stays unchanged for release aggregation.
 
-2026-12-12 compatibility floor: DSH `>=0.3.0-rc.1`, with development dependencies
-pinned to that graph. The earlier version above records the original research;
-it is retained only in explicit legacy test fixtures.
+Current compatibility floor: DSH `>=0.4.0-rc.1`, with development dependencies
+pinned to the `0.4.0-rc.1` package graph. The earlier version above records the
+original research; legacy test aliases have been removed.
 
 ## Feasibility and upstream seams
 
@@ -231,9 +231,9 @@ and follow-up invalidates the process-local report target; it is not evidence th
 completion disposed the tool. Live verification must record the same Host process
 throughout, inspect actual parameter payloads and confirm pushed reports at the parent.
 
-## Current DSH compatibility (0.3.0-rc.1)
+## Current DSH compatibility (0.4.0-rc.1)
 
-At `bb6cdc3826`, the loop captures a ToolStep before prompt assembly. Each Agent's
+In DSH `0.4.0-rc.1`, the loop captures a ToolStep before prompt assembly. Each Agent's
 scope includes its own AgentToolRegistry from `@deepseek-ai/dsh-tools/pipeline`.
 The plugin prepares existing Agents at load and new Agents on `agent/created`.
 The Session Controller attaches Workspace membership after creation or fork. When scope

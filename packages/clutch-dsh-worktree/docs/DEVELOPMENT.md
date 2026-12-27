@@ -78,16 +78,15 @@ Session 切换和 Dashboard/Diff GUI 联调需要加载此 feature 构建的独�
 
 ## 1. 环境前置要求
 
-最低支持及验证基线均为 [dsh-v0.3.0-rc.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.1)
-（`bb6cdc38265d7e445b9ae6e18ff025cc918a9b87`）。使用宿主提供的 Session Store、
-Client Session Status 和 Native/PTC 工具注册表。DSH 同步包范围统一为 `>=0.3.0-rc.1`，
-Cordis peer 为 `^4.2.0`。本地 checkout 和 npm 安装均无需桥接包。
+最低支持及验证基线均为 `dsh-v0.4.0-rc.1`。使用宿主提供的 Environment-backed `WorkspaceRegistry`、Session Store、
+Client Session Status、Settings `settings.section.icon` / `settingsNavigation` 和 Native/PTC 工具注册表。DSH 同步包范围统一为 `>=0.4.0-rc.1`，
+Cordis peer 为 `^4.3.0`。本地 checkout 和 npm 安装均无需桥接包。
 按官方 [Session Store 迁移指南](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.1/docs/upgrade-guide/v0.2.3-alpha.3/session-store-package/guide.md)
 使用拆分后的模块。构建插件后，在独立临时目录准备 npm 宿主，再从本包目录运行两种安装布局的验证。
 
 ~~~bash
 npm init -y
-npm install --ignore-scripts --no-audit --no-fund @deepseek-ai/dsh-session-store@0.3.0-rc.1 @deepseek-ai/dsh-session-data@0.3.0-rc.1 @deepseek-ai/dsh-app-boot@0.3.0-rc.1 @deepseek-ai/dsh-subprocess@0.3.0-rc.1
+npm install --ignore-scripts --no-audit --no-fund @deepseek-ai/dsh-session-store@0.4.0-rc.1 @deepseek-ai/dsh-session-data@0.4.0-rc.1 @deepseek-ai/dsh-app-boot@0.4.0-rc.1 @deepseek-ai/dsh-subprocess@0.4.0-rc.1
 # From this package
 node --expose-internals test/manual/forge-session-upstream.mjs /absolute/path/to/isolated/install/package.json linked
 node --expose-internals test/manual/forge-session-upstream.mjs /absolute/path/to/isolated/install/package.json npm
@@ -159,7 +158,7 @@ DSH_WEB_URL="$TEST_PROFILE_URL" PLAYWRIGHT_MODULE=/absolute/path/to/playwright/i
 React 和 jsdom，验证优先级替换、退出恢复、折叠、声明重建、卸载清理，以及主对话和
 共享 Surface owner 的身份保持。原生列表 renderer 的 owner props 由测试提供；它不替代
 真实 Desktop 的玻璃材质、滚动和动画联调。`test/sidebar-glass.test.mjs` 检查生产 bundle
-不再包含侧栏遮蔽实现。当前 Host/Client 统一要求 DSH `>=0.3.0-rc.1`。
+不再包含侧栏遮蔽实现。当前 Host/Client 统一要求 DSH `>=0.4.0-rc.1`。
 
 侧栏宽度与滚动契约回归可在本包目录运行：
 
@@ -167,7 +166,7 @@ React 和 jsdom，验证优先级替换、退出恢复、折叠、声明重建�
 DSH_NATIVE_SOURCE=/absolute/path/to/deepseek-harness PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs node test/manual/sidebar-scroll-layout.mjs
 ```
 
-使用已经安装的 Playwright 与 Chromium；脚本不下载浏览器。它读取本包 CSS、已安装 0.3.0-rc.1
+使用已经安装的 Playwright 与 Chromium；脚本不下载浏览器。它读取本包 CSS、已安装 0.4.0-rc.1
 原生 Sidebar/Workspace CSS、源码 checkout 的原生 scrollbar 皮肤和真实 handoff 实现，
 检查 200/280/400px 宽度、空/短/长列表、3px/5px 滚动条宽度、行边缘、稳定 gutter、
 quietBars 皮肤继承、滚动交接及无 hook 兼容布局。可设置 `SCREENSHOT_DIR` 保存截图。
@@ -217,7 +216,7 @@ Fetch 完成后由 Host 读取一次并直接返回列表，窗口焦点与 Git 
 
 本插件的本地开发、调试与全量联调以官方 [DeepSeek Harness 仓库](https://github.com/deepseek-ai/deepseek-harness) 的源码 checkout 为准。
 
-> **注意：** Upstream 仓库当前的默认分支为 `master`（而非 `main` 或历史 prerelease 分支）。后续若官方切换默认分支，应跟从最新默认分支。最低兼容版本为 `dsh-v0.3.0-rc.1`，当前验证基线为 `dsh-v0.3.0-rc.1`，其 Node 引擎要求为 `^24.22.3 || >=26.13.1`。
+> **注意：** Upstream 仓库当前的默认分支为 `master`（而非 `main` 或历史 prerelease 分支）。后续若官方切换默认分支，应跟从最新默认分支。最低兼容版本为 `dsh-v0.4.0-rc.1`，当前验证基线为 `dsh-v0.4.0-rc.1`，其 Node 引擎要求为 `^24.22.3 || >=26.13.1`。
 
 克隆并构建 upstream DSH：
 
@@ -313,13 +312,13 @@ ELECTRON_RUN_AS_NODE=1 '/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSe
 导入 smoke 不代表完整 Desktop GUI 已部署或验证。诊断结果见
 [Desktop 本地构建诊断](plans/2026-10-13-desktop-local-build.md)。
 
-针对 `dsh-v0.3.0-rc.1` 的兼容性 smoke test 使用隔离 DSH Home，避免读写默认用户配置。先在 clutch-dsh 根目录构建插件，再从该 tag 的 DSH 源码根目录安装并启动：
+针对 `dsh-v0.4.0-rc.1` 的兼容性 smoke test 使用隔离 DSH Home，避免读写默认用户配置。先在 clutch-dsh 根目录构建插件，再从该 tag 的 DSH 源码根目录安装并启动：
 
 ```bash
 # From the clutch-dsh workspace root
 pnpm --filter @cerbur/clutch-dsh-worktree build
 
-# From the dsh-v0.3.0-rc.1 checkout root
+# From the dsh-v0.4.0-rc.1 checkout root
 export DSH_HOME="$HOME/.dsh-test"
 pnpm dsh plugin --profile web add /path/to/clutch-dsh/packages/clutch-dsh-worktree
 pnpm dsh web --port 3088 --no-open
@@ -344,8 +343,7 @@ Windows drive、extended prefix 与 UNC 在浏览器路径单测中验证；这�
 多位数统计与空 Git 面板，使用隔离组件 fixture 时需与实机联调结果区分。
 
 `/cluworktree` 的可选 Host 接缝需要原生 `commands`、`tools`、`sessionController`、
-`sessionQuery`、`agents`、`llm` 与 `systemPrompt` 服务。DSH 同步版本线的直接依赖统一声明 `>=0.3.0-rc.1`，本地 lockfile 解析至最低版本；
-`clutch-test-dsh-*-legacy` 别名仅为旧 registry/SDK 回归保留 `0.2.0-rc.1`，不代表支持旧宿主。
+`sessionQuery`、`agents`、`llm` 与 `systemPrompt` 服务。DSH 同步版本线的直接依赖统一声明 `>=0.4.0-rc.1`，本地 lockfile 解析至单一 `0.4.0-rc.1` 版本线（不再保留旧版测试别名）。
 当前 native/PTC admission 由真实源码集成测试覆盖。Host 与 Client 在 Cordis 共用 sessions 键。浏览器通过 `clientSessions` 使用官方 Client Controller 的 `ISessions` 类型，避免误用 Host SessionStore。
 Agent 工具启用状态属于当前运行时，重启后需重新执行指令。新增验证命令：
 
@@ -399,7 +397,7 @@ provider opt-in 隔离、其他插件不变及不确定回报的 wire 重试字�
 launcher 的 `--patch` 必须在 Web app 的 `--port` 前，且 config 覆盖需保留 dshHome。
 每次重载后使用新派发任务验证回报；旧进程的 token/目标不会恢复。
 
-Agent 来源投递的原生数据 factory 直接依赖 `@deepseek-ai/dsh-llm`（peer 与开发依赖均为 `>=0.3.0-rc.1`），
+Agent 来源投递的原生数据 factory 直接依赖 `@deepseek-ai/dsh-llm`（peer 与开发依赖均为 `>=0.4.0-rc.1`），
 避免借用偶然存在的传递依赖，也不导入原生 Session/subagent 服务的 Context 类型图污染 Client。
 锁文件只在本包 importer 添加既有 llm snapshot 引用，不升级其他 graph。
 
@@ -681,7 +679,7 @@ description:
 
 ## 原生 Session 目录能力验证
 
-生产依赖与类型验证最低 graph 为 `0.3.0-rc.1`，旧版本只保留为显式 legacy 测试 fixture。新建 Worktree Session 还要求
+生产依赖与类型验证最低 graph 为 `0.4.0-rc.1`；旧版本测试别名已移除。新建 Worktree Session 还要求
 原生 workingDirectory 服务，以及 Session 创建的 workspaceId 输入。不能仅按 semver 推断
 该 capability 已加载；缺失时新创建流程显式失败，不自动更改权限或 header cwd。
 

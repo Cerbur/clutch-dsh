@@ -8,7 +8,7 @@ import { URL, fileURLToPath } from 'node:url';
 test('the host owns the required SessionStore and the library', async () => {
   const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   for (const name of ['@deepseek-ai/dsh-session-store', '@deepseek-ai/dsh-session']) {
-    assert.equal(manifest.peerDependencies[name], '>=0.3.0-rc.1');
+    assert.equal(manifest.peerDependencies[name], '>=0.4.0-rc.1');
     assert.equal(manifest.devDependencies[name], manifest.peerDependencies[name]);
     assert.ok(!manifest.peerDependenciesMeta?.[name]?.optional);
     assert.equal(manifest.dependencies[name], undefined);

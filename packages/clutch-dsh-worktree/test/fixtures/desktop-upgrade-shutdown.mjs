@@ -10,8 +10,12 @@ import { WorktreeRemoteService } from '../../lib/host/service.js';
 const [source, home, root] = process.argv.slice(2);
 const { createProcessShutdown } = await import(pathToFileURL(path.join(source, 'apps/cli/src/process-shutdown.ts')).href);
 const ctx = new Context();
-const workspace = { id: 'ws', path: root, sessionIds: [] };
-ctx.provide('workspaceRegistry', { get: () => workspace, list: () => [workspace] });
+const workspace = { id: 'ws', defaultEnvironmentId: 'env_ws', sessionIds: [] };
+ctx.provide('workspaceRegistry', {
+  get: () => workspace,
+  list: () => [workspace],
+  environments: { mainDirectory: () => root },
+});
 ctx.provide('sessions', { get: () => undefined, list: () => [] });
 ctx.provide('sessionPersistence', { list: async () => [] });
 await ctx.plugin(WorktreeRemoteService, { dshHome: home });

@@ -35,6 +35,8 @@ const runtimeVersion = JSON.parse(await readFile(requireHost.resolve('@deepseek-
 const source = fileURLToPath(new URL('../../', import.meta.url));
 const manifest = JSON.parse(await readFile(path.join(source, 'package.json'), 'utf8'));
 assert.equal(evaluatePluginCompatibility(manifest, {}, runtimeVersion), undefined);
+assert.ok(evaluatePluginCompatibility(manifest, {}, '0.4.0-rc.0'));
+assert.ok(evaluatePluginCompatibility(manifest, {}, '0.3.0-rc.1'));
 assert.ok(evaluatePluginCompatibility(manifest, {}, '0.3.0-alpha.4'));
 assert.ok(evaluatePluginCompatibility(manifest, {}, '0.2.2-rc.5'));
 const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'clutch-real-session-')));

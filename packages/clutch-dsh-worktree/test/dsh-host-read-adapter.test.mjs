@@ -24,7 +24,7 @@ for (const [shape, persistedEntry] of [['header', header], ['snapshot', snapshot
   test(`reads ${shape} entries without touching DSH-owned content`, async () => {
     const workspace = {
       id: 'ws_example',
-      path: '/tmp/project',
+      defaultEnvironmentId: 'env_example',
       title: 'Project',
       sessionIds: ['session_cold'],
     };
@@ -47,6 +47,12 @@ for (const [shape, persistedEntry] of [['header', header], ['snapshot', snapshot
         },
         list() {
           return [workspace];
+        },
+        environments: {
+          mainDirectory(id) {
+            if (id === workspace.defaultEnvironmentId) return '/tmp/project';
+            throw new Error(`Unknown environment: ${id}`);
+          },
         },
       },
       sessions: {
@@ -175,4 +181,44 @@ test('reads activity without loading transcripts or touching DSH data', async ()
   });
   assert.deepEqual(await adapterWithoutSource.readWorktreeActivity(['s1']), { state: 'unknown' });
   assert.deepEqual(await adapterWithoutSource.readWorktreeActivity([]), { state: 'idle' });
+});
+
+test('resolves Workspace root paths from DSH 0.4.0-rc.1+ defaultEnvironmentId and environments store', async () => {
+  const workspaces = [
+    { id: 'ws_main_dir', defaultEnvironmentId: 'env_main_dir', sessionIds: [] },
+    { id: 'ws_missing_env', defaultEnvironmentId: 'env_missing', sessionIds: [] },
+    { id: 'ws_no_env', sessionIds: [] },
+  ];
+  const adapter = new DshHostReadAdapter({
+    workspaceRegistry: {
+      get: (id) => workspaces.find((item) => item.id === id),
+      list: () => workspaces,
+      environments: {
+        mainDirectory(id) {
+          if (id === 'env_main_dir') return '/tmp/env-main-dir';
+          throw new Error(`Unknown environment: ${id}`);
+        },
+      },
+    },
+    sessions: { get: () => undefined, list: () => [] },
+    sessionPersistence: { list: async () => [] },
+  });
+
+  assert.deepEqual(await adapter.getWorkspace('ws_main_dir'), {
+    workspaceId: 'ws_main_dir',
+    rootPath: '/tmp/env-main-dir',
+  });
+  assert.deepEqual(await adapter.getWorkspace('ws_missing_env'), {
+    workspaceId: 'ws_missing_env',
+    rootPath: '',
+  });
+  assert.deepEqual(await adapter.getWorkspace('ws_no_env'), {
+    workspaceId: 'ws_no_env',
+    rootPath: '',
+  });
+  assert.deepEqual(await adapter.listWorkspaces(), [
+    { workspaceId: 'ws_main_dir', rootPath: '/tmp/env-main-dir' },
+    { workspaceId: 'ws_missing_env', rootPath: '' },
+    { workspaceId: 'ws_no_env', rootPath: '' },
+  ]);
 });

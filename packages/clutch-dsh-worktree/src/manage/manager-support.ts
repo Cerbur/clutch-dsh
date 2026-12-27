@@ -180,10 +180,15 @@ export async function requireWorkspace(
   options: { readonly allowMissingRoot?: boolean } = {},
 ): Promise<DshWorkspaceSummary> {
   const workspace = await context.dsh.getWorkspace(workspaceId);
-  if (!workspace || workspace.workspaceId !== workspaceId || !path.isAbsolute(workspace.rootPath)) {
+  if (
+    !workspace ||
+    workspace.workspaceId !== workspaceId ||
+    typeof workspace.rootPath !== 'string' ||
+    !path.isAbsolute(workspace.rootPath)
+  ) {
     throw providerError('WORKSPACE_NOT_FOUND', `Workspace is missing or has a non-absolute root: ${workspaceId}`, {
       workspaceId,
-      rootPath: workspace?.rootPath ?? '',
+      rootPath: typeof workspace?.rootPath === 'string' ? workspace.rootPath : '',
     });
   }
   const rootPath = path.resolve(workspace.rootPath);
@@ -203,10 +208,10 @@ export async function requireWorkspaceForRead(
 
 /** Reject Git-dependent reads when the tolerated Workspace root is not an available directory. */
 export async function requireWorkspaceRoot(workspace: DshWorkspaceSummary): Promise<void> {
-  if (!path.isAbsolute(workspace.rootPath)) {
+  if (typeof workspace.rootPath !== 'string' || !path.isAbsolute(workspace.rootPath)) {
     throw providerError('WORKSPACE_NOT_FOUND', `Workspace root has a non-absolute path: ${workspace.rootPath}`, {
       workspaceId: workspace.workspaceId,
-      rootPath: workspace.rootPath,
+      rootPath: typeof workspace.rootPath === 'string' ? workspace.rootPath : '',
     });
   }
   const rootState = await inspectWorkspaceRoot(workspace.workspaceId, workspace.rootPath);
@@ -252,15 +257,23 @@ export async function assertSessionMatchesWorkspace(
   const matches = (cwd: string) => existingBinding
     ? boundSessionCwdMatchesWorktree(cwd, worktree)
     : samePhysicalPath(cwd, worktree.absolutePath);
+  const originalCwdMatches =
+    session.originalCwd === undefined ||
+    (typeof session.originalCwd === 'string' &&
+      path.isAbsolute(session.originalCwd) &&
+      ((await matches(session.originalCwd)) ||
+        (session.workspaceId === workspace.workspaceId &&
+          typeof workspace.rootPath === 'string' &&
+          path.isAbsolute(workspace.rootPath) &&
+          (await samePhysicalPath(session.originalCwd, workspace.rootPath)))));
   if (
     (session.workspaceId !== undefined && session.workspaceId !== workspace.workspaceId) ||
-    (session.originalCwd !== undefined &&
-      !(await matches(session.originalCwd)) &&
-      !(session.workspaceId === workspace.workspaceId && await samePhysicalPath(session.originalCwd, workspace.rootPath))) ||
+    !originalCwdMatches ||
     (session.projectId !== undefined &&
       workspace.projectId !== undefined &&
       session.projectId !== workspace.projectId) ||
-    !(path.isAbsolute(session.cwd) &&
+    !(typeof session.cwd === 'string' &&
+      path.isAbsolute(session.cwd) &&
       (await matches(session.cwd)))
   ) {
     throw providerError('SESSION_CWD_MISMATCH', `Session cwd or Workspace association does not match Worktree`, {
@@ -281,6 +294,13 @@ export async function resolveWorktreeWorkspaceRecord(
   record: WorktreeRecord,
   details: WorktreeErrorDetails = {},
 ): Promise<WorktreeRecord> {
+  if (typeof workspace.rootPath !== 'string' || !path.isAbsolute(workspace.rootPath)) {
+    throw providerError('WORKSPACE_NOT_FOUND', `Workspace root has a non-absolute path: ${workspace.rootPath}`, {
+      ...details,
+      workspaceId: workspace.workspaceId,
+      rootPath: typeof workspace.rootPath === 'string' ? workspace.rootPath : '',
+    });
+  }
   let repositoryRoot: string;
   try {
     repositoryRoot = record.gitRootPath === undefined && context.git.resolveRepositoryRoot

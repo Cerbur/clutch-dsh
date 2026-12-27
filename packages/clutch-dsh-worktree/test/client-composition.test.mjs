@@ -1022,6 +1022,7 @@ test('loads and disposes the Client entry through the DSH module handoff', async
     'conversation.session.panel.section',
     'conversation.session.panel.section.actions',
     'settings.section',
+    'settings.section.icon',
     'shell.overlay',
   ]);
 
@@ -1039,6 +1040,7 @@ test('contributes context to the active Session title row and the Hero overlay',
     'conversation.session.panel.section',
     'conversation.session.panel.section.actions',
     'settings.section',
+    'settings.section.icon',
     'shell.overlay',
   ]);
   assert.equal(
@@ -1229,9 +1231,9 @@ test('declares the native Conversation package without depending on a Hero conte
   );
   assert.equal(
     manifest.peerDependencies['@deepseek-ai/dsh-client-ui-conversation'],
-    '>=0.3.0-rc.1',
+    '>=0.4.0-rc.1',
   );
-  assert.equal(manifest.devDependencies['@deepseek-ai/dsh-client-ui-conversation'], '>=0.3.0-rc.1');
+  assert.equal(manifest.devDependencies['@deepseek-ai/dsh-client-ui-conversation'], '>=0.4.0-rc.1');
   assert.match(clientReadme, /conversation\.session\.header\.actions/);
   assert.doesNotMatch(clientReadme, /conversation\.hero\.context/);
   assert.match(source, /conversation\.session\.header\.actions/);
@@ -1362,6 +1364,7 @@ test('disposes Client slot contributions through a real Cordis Client context', 
         'sidebar.footer.action': { kind: 'list', scope: 'root' },
         'shell.overlay': { kind: 'list', scope: 'root' },
         'settings.section': { kind: 'list', scope: 'root' },
+        'settings.section.icon': { kind: 'list', scope: 'root', inline: true },
       },
     },
     () => null,
@@ -1418,7 +1421,9 @@ test('disposes Client slot contributions through a real Cordis Client context', 
     assert.equal(ctx.slots.entries('conversation.session.panel.section.actions').length, 1);
     assert.equal(ctx.slots.entries('sidebar.footer.action').length, 0);
     assert.equal(ctx.slots.entries('settings.section').length, 1);
-    assert.equal(ctx.slots.entries('shell.overlay').length, 3);
+    assert.equal(ctx.slots.entries('settings.section.icon').length, 1);
+    assert.equal(ctx.slots.entries('settings.section.icon')[0].options.id, 'clutch-dsh-worktree');
+    assert.equal(ctx.slots.entries('shell.overlay').length, 2);
 
     await clientFiber.dispose();
     assert.equal(ctx.slots.entries('conversation.session.header.actions').length, 0);
@@ -1427,6 +1432,7 @@ test('disposes Client slot contributions through a real Cordis Client context', 
     assert.equal(ctx.slots.entries('conversation.session.panel.section').length, 0);
     assert.equal(ctx.slots.entries('conversation.session.panel.section.actions').length, 0);
     assert.equal(ctx.slots.entries('settings.section').length, 0);
+    assert.equal(ctx.slots.entries('settings.section.icon').length, 0);
     assert.equal(ctx.slots.entries('shell.overlay').length, 0);
   } finally {
     uiWorkspaceRootDisposer();
@@ -1461,16 +1467,25 @@ test('Client fiber disposal aborts an in-flight Worktree Connection call', async
 test('injects a separate structural expand-state store alongside view mode', async () => {
   const fixture = await loadClientEntry();
   const overlay = fixture.registrationsBySlot.get('shell.overlay');
+  const settings = fixture.registrationsBySlot.get('settings.section');
   const injected = overlay.options.inject();
+  const settingsExpandState = settings.component({}).props.expandState;
   const viewStore = overlay.options.store.create();
 
   assert.equal(typeof injected.expandState.getSnapshot, 'function');
   assert.equal(typeof injected.expandState.subscribe, 'function');
   assert.equal(typeof injected.expandState.actions.toggleWorkspace, 'function');
   assert.equal(typeof injected.expandState.actions.openWorkspaceExclusive, 'function');
+  assert.equal(typeof injected.expandState.actions.setAllowMultipleWorkspaces, 'function');
   assert.equal(typeof injected.expandState.actions.toggleMain, 'function');
   assert.equal(typeof injected.expandState.actions.toggleWorktree, 'function');
   assert.equal(typeof injected.expandState.actions.retain, 'function');
+  assert.strictEqual(settingsExpandState, injected.expandState);
+  assert.equal(injected.expandState.getSnapshot().allowMultipleWorkspaces, undefined);
+  settingsExpandState.actions.setAllowMultipleWorkspaces(true);
+  assert.equal(injected.expandState.getSnapshot().allowMultipleWorkspaces, true);
+  settingsExpandState.actions.setAllowMultipleWorkspaces(false);
+  assert.equal(injected.expandState.getSnapshot().allowMultipleWorkspaces, undefined);
   assert.notEqual(injected.expandState, viewStore);
 
   for (const dispose of fixture.disposers.reverse()) dispose();
@@ -1522,5 +1537,119 @@ test('registers "前往 Dashboard" into sessionLogDownload when available', asyn
   assert.equal(registeredItem.id, 'clutch-dsh-worktree-dashboard');
   assert.equal(registeredItem.label('session-1'), '前往 Dashboard');
 
+  for (const dispose of fixture.disposers.reverse()) dispose();
+});
+
+test('entry wires settled Workspace path changes to sectionResources with one shared read and main Git watch restart', async () => {
+  const navReads = [];
+  const watchStarts = [];
+  const watchStops = [];
+  let leaseSeq = 0;
+  const leaseById = new Map();
+  const fixture = await loadClientEntry({
+    sessionListSnapshot: {
+      phase: 'ready',
+      ids: ['session-current'],
+      byId: { 'session-current': { id: 'session-current', blank: false } },
+      current: 'session-current',
+    },
+    workspaceSnapshot: {
+      phase: 'ready',
+      items: [
+        { workspaceId: 'workspace-current', path: '/env-a', title: 'Current', sessionIds: ['session-current'] },
+        { workspaceId: 'workspace-other', path: '/other-a', title: 'Other', sessionIds: [] },
+      ],
+    },
+    rpc: {
+      call(_channel, endpoint, payload, signal) {
+        const input = payload?.args?.input;
+        if (endpoint === 'worktreeManager/readWorkspaceNavigation') {
+          navReads.push(input.workspaceId);
+          return Promise.resolve({
+            ok: true,
+            value: {
+              ok: true,
+              value: {
+                worktrees: [],
+                bindings: [],
+                checkout: {
+                  workspacePath: '/env-b',
+                  gitRootPath: '/env-b',
+                  currentHead: { kind: 'branch', name: 'main', commit: 'abc' },
+                },
+                gitState: { ok: true, value: { currentBranch: 'main' } },
+                mainInstructions: '',
+              },
+            },
+          });
+        }
+        if (endpoint === 'worktreeManager/startGitWatch') {
+          const id = `lease-${++leaseSeq}`;
+          watchStarts.push([input.workspaceId, input.worktreeId]);
+          leaseById.set(id, [input.workspaceId, input.worktreeId]);
+          return Promise.resolve({ ok: true, value: { ok: true, value: id } });
+        }
+        if (endpoint === 'worktreeManager/watchGitChanges') {
+          return new Promise((resolve) => {
+            signal.addEventListener('abort', () => resolve({ ok: true, value: { ok: true, value: 0 } }), { once: true });
+          });
+        }
+        if (endpoint === 'worktreeManager/stopGitWatch') {
+          watchStops.push(leaseById.get(input.watchId));
+          return Promise.resolve({ ok: true, value: { ok: true, value: null } });
+        }
+        return Promise.resolve({ ok: true, value: { ok: true, value: [] } });
+      },
+    },
+  });
+  const flush = async () => {
+    await setImmediate();
+    await setImmediate();
+  };
+  await flush();
+  const section = fixture.registrationsBySlot.get('conversation.session.panel.section').options.inject();
+  const polls = [];
+  const releaseWs = section.resources.observeWorkspace('workspace-current', (poll) => {
+    polls.push(poll);
+    void section.viewReader.read('workspace-current', { current: true });
+  });
+  const releaseMain = section.resources.observeGit({ workspaceId: 'workspace-current', worktreeId: 'main' });
+  const releaseOther = section.resources.observeGit({ workspaceId: 'workspace-other', worktreeId: 'main' });
+  await flush();
+
+  navReads.length = 0;
+  watchStarts.length = 0;
+  watchStops.length = 0;
+
+  fixture.setWorkspaceSnapshot({
+    phase: 'pending',
+    items: [
+      { workspaceId: 'workspace-current', path: '/env-pending', title: 'Current', sessionIds: ['session-current'] },
+      { workspaceId: 'workspace-other', path: '/other-a', title: 'Other', sessionIds: [] },
+    ],
+  });
+  await flush();
+  assert.deepEqual(polls, []);
+  assert.deepEqual(navReads, []);
+  assert.deepEqual(watchStarts, []);
+  assert.deepEqual(watchStops, []);
+
+  fixture.setWorkspaceSnapshot({
+    phase: 'ready',
+    items: [
+      { workspaceId: 'workspace-current', path: '/env-b', title: 'Current', sessionIds: ['session-current'] },
+      { workspaceId: 'workspace-other', path: '/other-a', title: 'Other', sessionIds: [] },
+    ],
+  });
+  await flush();
+
+  assert.deepEqual(polls, [false]);
+  assert.deepEqual(navReads, ['workspace-current'], 'context projection and section consumer share one read');
+  assert.deepEqual(watchStops, [['workspace-current', 'main']]);
+  assert.deepEqual(watchStarts, [['workspace-current', 'main']]);
+
+  releaseWs();
+  releaseMain();
+  releaseOther();
   for (const dispose of fixture.disposers.reverse()) dispose();
 });

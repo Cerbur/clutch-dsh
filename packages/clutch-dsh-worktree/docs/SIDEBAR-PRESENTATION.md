@@ -85,14 +85,17 @@ module rather than a public plugin export. It does not import that file or write
 
 ## One open Workspace
 
-Workspaces are the tree's top-level navigation. To keep the sidebar focused, only one
+Workspaces are the tree's top-level navigation. By default, to keep the sidebar focused, only one
 Workspace is expanded at a time instead of several sections staying open simultaneously.
 `openWorkspaceExclusive` writes one draft that clears the selected Workspace from
 `collapsedWorkspaceIds` and marks every other known Workspace collapsed. The open Workspace
 owns the Main/Worktree/Session body; activating another Workspace replaces it, and activating
 the open Workspace collapses the body. A current-Session reveal wins for the first render and
 the follow-up layout effect persists that single open Workspace, so navigating between Sessions
-never paints two open Workspaces.
+never paints two open Workspaces. Users who prefer comparing or switching across Workspaces can
+opt in via **Settings → Worktree → General → Allow expanding multiple Workspaces**, which stores
+`allowMultipleWorkspaces` in the same `clutch-dsh-worktree.expand-state` store so each Workspace
+toggles independently and current-Session reveal does not collapse other open Workspaces.
 
 The open Workspace row keeps the native row radius and reuses the native hover fill; the label
 stays at weight 400. No custom accent bar is drawn, so the open state composes from the same

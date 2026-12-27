@@ -21,6 +21,29 @@ test('a current blank Local Session shows its native Worktree branch', async () 
   assert.equal(icons(row(undefined)).length, 0);
 });
 
+test('Local Session group reads DSH 0.4.0-rc.1+ sessionWorktree projection', async () => {
+  const render = await statusRenderers();
+  const tree = render.sessionGroup({
+    showWorktreeIcon: true,
+    sessionIds: ['s_v4', 's_none', 's_legacy_ignored'],
+    sessions: {
+      ids: ['s_v4', 's_none', 's_legacy_ignored'],
+      byId: {
+        s_v4: { projectionValues: { sessionWorktree: { branch: 'feat-v4' } } },
+        s_none: { projectionValues: { sessionWorktree: null } },
+        s_legacy_ignored: { projectionValues: { forgeWorktree: { branch: 'feat-v3' } } },
+      },
+    },
+  });
+  const rows = findNodes(tree, (node) => node.type === 'WorktreeSessionRow' || typeof node.props?.sessionId === 'string');
+  const bySessionId = Object.fromEntries(rows.map((node) => [node.props.sessionId, node.props.worktreeBranch]));
+  assert.deepEqual(bySessionId, {
+    s_v4: 'feat-v4',
+    s_none: undefined,
+    s_legacy_ignored: undefined,
+  });
+});
+
 test('native off-main completion reaches Session dot and collapsed Worktree/Workspace', async () => {
   const f = await nativeStatusFixture();
   try {
