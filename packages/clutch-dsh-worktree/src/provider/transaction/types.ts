@@ -47,4 +47,5 @@ export interface WorktreeMutationTransactionOptions {
   readonly dshHome: string;
   readonly git: GitWorktreeAdapter;
   readonly sidecar: SidecarStore;
+  readonly trustedWorktreeRoots?: () => Promise<readonly string[]>;
 }

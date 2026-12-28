@@ -45,7 +45,9 @@ import { WorkspaceCheckoutWatcher } from './checkout-head-watcher.js';
 import { GitChangeWatches } from './git-change-watch.js';
 import type { WorktreeToolChangeBatch } from '../contract/worktree-tool-changes.js';
 import type { WorktreeToolRuntime, WorktreeToolSelection, WorktreeToolSettingsScope, WorktreeToolSettingsView } from '../contract/tool-settings.js';
+import type { WorktreePathSettingsView } from '../contract/path-settings.js';
 import { WorktreeToolSettings } from './tool-settings.js';
+import { WorktreePathSettings } from './path-settings.js';
 import { WorkspaceShardedSidecarRepository } from '../provider/sidecar/repository.js';
 import { registerNativeWorktreeCleanup } from './native-worktree-cleanup.js';
 import { canOpenNativeChanges } from './native-changes.js';
@@ -94,6 +96,7 @@ export class WorktreeRemoteService extends TypertRemoteService {
   }
 
   private readonly toolSettings: WorktreeToolSettings;
+  private readonly pathSettings: WorktreePathSettings;
   private toolRuntime: WorktreeToolRuntime = { runtime: 'waiting' };
   private baselineSync?: ReturnType<typeof createBaselineSync>;
   private sessionCreation?: ReturnType<typeof createWorktreeSessionCreation>;
@@ -106,6 +109,7 @@ export class WorktreeRemoteService extends TypertRemoteService {
   constructor(ctx: Context, config: WorktreeHostConfig) {
     super(ctx, 'worktreeManager');
     this.toolSettings = new WorktreeToolSettings(config.dshHome);
+    this.pathSettings = new WorktreePathSettings(config.dshHome);
     ctx.effect(() => () => this.gitWatches.dispose(), 'clutch-dsh-worktree: Git watch cleanup');
     const forge = registerForgeActivation(ctx, config.dshHome);
     let disposed = false;
@@ -146,11 +150,15 @@ export class WorktreeRemoteService extends TypertRemoteService {
     const subprocess = ctx.get('subprocess') as GitSubprocessRuntime | undefined;
     // Native cleanup only reads facts. Manager creates its own repository with
     // its lifecycle signal so shutdown also cancels pending lock acquisition.
-    const sidecar = new WorkspaceShardedSidecarRepository({ dshHome: config.dshHome });
+    const sidecar = new WorkspaceShardedSidecarRepository({
+      dshHome: config.dshHome,
+      trustedWorktreeRoots: () => this.pathSettings.trustedRoots(),
+    });
     const manager = createWorktreeManager({
       dsh,
       dshHome: config.dshHome,
       subprocess,
+      worktreePathSettings: this.pathSettings,
     });
     this.manager = manager;
     registerNativeWorktreeCleanup(ctx, { dsh, sidecar,
@@ -259,6 +267,19 @@ export class WorktreeRemoteService extends TypertRemoteService {
   }): Promise<WorktreeRemoteResult<WorktreeToolSettingsView>> {
     await this.validateToolSettingsScope(input.scope);
     return { ok: true, value: { ...await this.toolSettings.update(input.scope, input.selection, input.expected), ...this.toolRuntime } };
+  }
+
+  @Remote
+  async getWorktreePathSettings(): Promise<WorktreeRemoteResult<WorktreePathSettingsView>> {
+    return project(() => this.pathSettings.read());
+  }
+
+  @Remote
+  async updateWorktreePathSettings(input: {
+    worktreeRoot: string;
+    expectedWorktreeRoot: string;
+  }): Promise<WorktreeRemoteResult<WorktreePathSettingsView>> {
+    return project(() => this.pathSettings.update(input.worktreeRoot, input.expectedWorktreeRoot));
   }
 
   private async validateToolSettingsScope(scope: WorktreeToolSettingsScope): Promise<void> {

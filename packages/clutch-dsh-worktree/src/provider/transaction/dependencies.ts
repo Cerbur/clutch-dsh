@@ -7,4 +7,6 @@ export interface TransactionDependencies {
   readonly git: GitWorktreeAdapter;
   readonly sidecar: SidecarStore;
   readonly repositoryLock: CrossProcessMutationLock;
+  /** Absolute generated roots configured by the user; old roots stay trusted. */
+  readonly trustedWorktreeRoots?: () => Promise<readonly string[]>;
 }

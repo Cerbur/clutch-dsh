@@ -21,7 +21,7 @@ import type { TransactionDependencies } from '../dependencies.js';
 import { providerError } from '../../types.js';
 
 export async function cleanWorktreeTransaction(
-  dependencies: Pick<TransactionDependencies, 'dshHome' | 'git' | 'repositoryLock' | 'sidecar'>,
+  dependencies: Pick<TransactionDependencies, 'dshHome' | 'git' | 'repositoryLock' | 'sidecar' | 'trustedWorktreeRoots'>,
   input: CleanWorktreeTransactionInput,
 ): Promise<void> {
   return withShardLock(dependencies, input.workspaceId, async (locked) => {

@@ -57,8 +57,12 @@ export class WorkspaceShardedSidecarRepository implements SidecarStore {
 
   private readonly persistence: SidecarPersistence;
 
-  constructor({ dshHome, signal }: { readonly dshHome: string; readonly signal?: AbortSignal }) {
-    this.persistence = new SidecarPersistence({ dshHome, signal });
+  constructor({ dshHome, signal, trustedWorktreeRoots }: {
+    readonly dshHome: string;
+    readonly signal?: AbortSignal;
+    readonly trustedWorktreeRoots?: () => Promise<readonly string[]>;
+  }) {
+    this.persistence = new SidecarPersistence({ dshHome, signal, trustedWorktreeRoots });
     this.pluginRoot = this.persistence.pluginRoot;
     this.worktreeRoot = this.persistence.worktreeRoot;
     this.workspaceRoot = this.persistence.workspaceRoot;

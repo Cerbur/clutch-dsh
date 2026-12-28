@@ -10,6 +10,7 @@ changes without leaving DSH. Your existing Sessions and conversation history sta
 - Find running tasks, pending approvals, and unread completions across Workspaces.
 - Review commits and diffs, share task instructions, and ask an Agent to sync a branch with its baseline.
 - Optionally enable Agent tools to delegate work and receive results in the original Session.
+- Choose where newly created Worktrees are stored in Settings.
 
 ## Installation
 
@@ -92,7 +93,16 @@ It is off by default and remembered in this browser.
 
 Use **Fetch** beside remote branches when you need updated remote refs; listing branches
 does not contact remotes automatically. New Worktrees inherit committed files only.
-They are created in `<repository-root>/.agents/worktrees/clutch/wt_<id>/`.
+By default they are created in `<repository-root>/.agents/worktrees/clutch/wt_<id>/`.
+You can change the location in **Settings → Worktree → General → Worktree storage directory**:
+leave it empty for the default directory; a relative path (such as `worktrees`) resolves
+against each Workspace's Git repository root; an absolute path (such as `D:\worktrees`)
+is shared by all Workspaces and creates new Worktrees at `<absolute-path>/wt_<id>/`.
+Relative paths and absolute paths inside a repository receive an ignore rule when the directory
+is new or empty; existing directories keep their rules. Changes affect only Worktrees
+created later; existing Worktrees stay in place and remain manageable. Worktrees stored
+outside the default Worktree pool are not covered by official Forge recovery for missing
+directories, but remain usable and manageable in DSH.
 
 To bring in an existing checkout, switch the creation dialog to **Import**, choose a Worktree,
 and select **Import Worktree**. Import keeps the directory and its files in place. Only available,

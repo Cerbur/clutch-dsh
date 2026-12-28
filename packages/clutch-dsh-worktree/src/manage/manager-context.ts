@@ -11,4 +11,5 @@ export interface WorktreeManagerContext {
   readonly transaction: WorktreeMutationTransaction;
   readonly idFactory: () => string;
   readonly signal: AbortSignal;
+  readonly worktreePathSettings?: WorktreeManagerOptions['worktreePathSettings'];
 }

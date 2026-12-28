@@ -12,6 +12,7 @@ import type {
   WorktreeRemoteResult,
   WorktreeToolChangeBatch,
   WorktreeToolRuntime,
+  WorktreePathSettingsManager,
   WorktreeToolSettingsManager,
   WorktreeSessionCreationManager,
 } from '../contract/index.js';
@@ -34,6 +35,8 @@ export const WORKTREE_CONNECTION_ENDPOINTS = Object.freeze({
   getToolRuntime: 'worktreeManager/getToolRuntime',
   getToolSettings: 'worktreeManager/getToolSettings',
   updateToolSettings: 'worktreeManager/updateToolSettings',
+  getWorktreePathSettings: 'worktreeManager/getWorktreePathSettings',
+  updateWorktreePathSettings: 'worktreeManager/updateWorktreePathSettings',
   watchToolChanges: 'worktreeManager/watchToolChanges',
   startGitWatch: 'worktreeManager/startGitWatch',
   watchGitChanges: 'worktreeManager/watchGitChanges',
@@ -88,7 +91,7 @@ export class WorktreeConnectionError extends Error {
   }
 }
 
-export interface WorktreeConnectionAdapter extends WorktreeManager, WorktreeToolSettingsManager, WorktreeSessionCreationManager, NativeChangesManager, NativeForgeManager {
+export interface WorktreeConnectionAdapter extends WorktreeManager, WorktreeToolSettingsManager, WorktreePathSettingsManager, WorktreeSessionCreationManager, NativeChangesManager, NativeForgeManager {
   getToolRuntime(): Promise<WorktreeToolRuntime>;
   startGitWatch(input: { workspaceId: string; worktreeId: string }, signal: AbortSignal): Promise<string>;
   watchGitChanges(watchId: string, afterRevision: number, signal: AbortSignal): Promise<number>;
@@ -273,6 +276,8 @@ export function createWorktreeConnectionAdapter(
       .finally(() => { runtimeRead = undefined; }),
     getToolSettings: (input) => invoke('getToolSettings', input),
     updateToolSettings: (input) => invoke('updateToolSettings', input),
+    getWorktreePathSettings: () => invoke('getWorktreePathSettings', undefined),
+    updateWorktreePathSettings: (input) => invoke('updateWorktreePathSettings', input),
     watchToolChanges: async (afterRevision, signal) =>
       unwrap<WorktreeToolChangeBatch>(
         WORKTREE_CONNECTION_ENDPOINTS.watchToolChanges,

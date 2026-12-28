@@ -14,7 +14,7 @@ import { publishCreated, publishCleaned, clearPending, markRecovery } from '../s
 import type { TransactionDependencies } from '../dependencies.js';
 import { WorktreeProviderError, providerError } from '../../types.js';
 
-type RecoveryDependencies = Pick<TransactionDependencies, 'dshHome' | 'git' | 'repositoryLock' | 'sidecar'>;
+type RecoveryDependencies = Pick<TransactionDependencies, 'dshHome' | 'git' | 'repositoryLock' | 'sidecar' | 'trustedWorktreeRoots'>;
 
 export async function recoverWorktreeTransaction(
   dependencies: RecoveryDependencies,

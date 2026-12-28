@@ -218,12 +218,19 @@ export async function requireWorkspaceRoot(workspace: DshWorkspaceSummary): Prom
   if (rootState !== 'directory') throwWorkspaceRootUnavailable(workspace.workspaceId, workspace.rootPath, rootState);
 }
 
-/** New checkouts live in one dedicated pool inside the source Git checkout. */
+/** New checkouts live in the configured pool, or the repository-local default. */
 export function validateGeneratedPath(
-  context: WorktreeManagerContext, workspaceRoot: string, targetPath: string, worktreeId: string,
+  context: WorktreeManagerContext,
+  workspaceRoot: string,
+  targetPath: string,
+  worktreeId: string,
+  expectedRoot?: string,
 ): void {
   if (isSameOrInside(workspaceRoot, path.resolve(context.dshHome)) ||
-    !sameLexicalPath(path.resolve(targetPath), path.join(workspaceWorktreePool(workspaceRoot), worktreeId)) ||
+    !sameLexicalPath(
+      path.resolve(targetPath),
+      path.join(expectedRoot ?? workspaceWorktreePool(workspaceRoot), worktreeId),
+    ) ||
     path.basename(worktreeId) !== worktreeId) {
     throw providerError('GIT_OPERATION_FAILED', 'Generated Worktree path is outside the allowed boundary', {
       workspaceRoot, targetPath, worktreeId,
@@ -232,7 +239,10 @@ export function validateGeneratedPath(
 }
 
 export async function validatePhysicalGeneratedPath(
-  context: WorktreeManagerContext, workspaceRoot: string, targetPath: string,
+  context: WorktreeManagerContext,
+  workspaceRoot: string,
+  targetPath: string,
+  trustedRoots: readonly string[] = [],
 ): Promise<void> {
   // Sidecar still lives in DSH Home; preserve its independent trust checks.
   await rejectSymlink(context.dshHome, 'DSH Home');
@@ -243,7 +253,7 @@ export async function validatePhysicalGeneratedPath(
   }
   if (isSameOrInside(await realpath(workspaceRoot), home))
     throw providerError('GIT_OPERATION_FAILED', 'Sidecar storage must remain outside the source repository', { workspaceRoot });
-  await assertGeneratedPath(context.dshHome, workspaceRoot, targetPath, false);
+  await assertGeneratedPath(context.dshHome, workspaceRoot, targetPath, false, workspaceRoot, trustedRoots);
 }
 
 // Bind only after DSH has published the target effective cwd; original membership stays authoritative.

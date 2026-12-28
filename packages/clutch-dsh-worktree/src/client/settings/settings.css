@@ -91,6 +91,24 @@
   font-weight: 500;
 }
 
+.pathField {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.pathInput {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.pathActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .settingsTitleRow {
   display: flex;
   align-items: baseline;

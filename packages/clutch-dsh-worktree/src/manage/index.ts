@@ -7,6 +7,7 @@
 export { WorktreeManagerImpl, createWorktreeManager } from './manager.js';
 export type {
   RuntimeCwdInput,
+  WorktreePathSettingsPort,
   WorktreeManagerOptions,
   WorktreeManagerService,
 } from './types.js';

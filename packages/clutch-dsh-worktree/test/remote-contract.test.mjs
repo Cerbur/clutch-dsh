@@ -28,6 +28,8 @@ test('publishes the browser-safe Worktree Manager method names', () => {
     'getToolRuntime',
     'getToolSettings',
     'updateToolSettings',
+    'getWorktreePathSettings',
+    'updateWorktreePathSettings',
     'watchToolChanges',
     'startGitWatch',
     'watchGitChanges',

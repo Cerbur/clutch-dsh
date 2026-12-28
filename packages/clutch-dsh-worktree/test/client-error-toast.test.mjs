@@ -323,6 +323,7 @@ test('Settings renders contextual explanations, original diagnostics and safe re
     '../view/worktree-error-copy.js': { formatWorktreeViewError },
     './diagnostics.js': { worktreeDiagnostics: store },
     './ToolSettings.js': { ToolSettings: 'ToolSettings' },
+    './WorktreePathSettings.js': { WorktreePathSettings: 'WorktreePathSettings' },
     '../PluginAttribution.js': { PluginAttribution: 'PluginAttribution' },
     './settings.css': { default: {} },
   });
@@ -365,6 +366,7 @@ test('General settings visibility switch controls the shared section preference 
     '../view/worktree-error-copy.js': { formatWorktreeViewError },
     './diagnostics.js': { worktreeDiagnostics: createWorktreeDiagnostics() },
     './ToolSettings.js': { ToolSettings: 'ToolSettings' },
+    './WorktreePathSettings.js': { WorktreePathSettings: 'WorktreePathSettings' },
     '../PluginAttribution.js': { PluginAttribution: 'PluginAttribution' },
     './settings.css': { default: {} },
   });
@@ -406,6 +408,7 @@ test('General settings multi-Workspace expand switch controls the shared expand-
     '../view/worktree-error-copy.js': { formatWorktreeViewError },
     './diagnostics.js': { worktreeDiagnostics: createWorktreeDiagnostics() },
     './ToolSettings.js': { ToolSettings: 'ToolSettings' },
+    './WorktreePathSettings.js': { WorktreePathSettings: 'WorktreePathSettings' },
     '../PluginAttribution.js': { PluginAttribution: 'PluginAttribution' },
     './settings.css': { default: {} },
   });
@@ -719,6 +722,7 @@ test('Settings opens Errors tab for reported entries, distinguishes reported fro
     '../view/worktree-error-copy.js': { formatWorktreeViewError },
     './diagnostics.js': { worktreeDiagnostics: store },
     './ToolSettings.js': { ToolSettings: 'ToolSettings' },
+    './WorktreePathSettings.js': { WorktreePathSettings: 'WorktreePathSettings' },
     '../PluginAttribution.js': { PluginAttribution: 'PluginAttribution' },
     './settings.css': { default: {} },
   });
@@ -743,4 +747,95 @@ test('Settings opens Errors tab for reported entries, distinguishes reported fro
   assert.ok(zh['settings.reported'] && en['settings.reported']);
   h.dispose();
   center.dispose();
+});
+
+async function pathSettingsHarness(center) {
+  const source = await readFile(new URL('../src/client/settings/WorktreePathSettings.tsx', import.meta.url), 'utf8');
+  return hookHarness(source, {
+    '@deepseek-ai/dsh-client-ui-primitives': { Input: 'input', Button: 'button' },
+    '../surface/notification-center.js': { worktreeNotifications: center },
+    '../view/worktree-error-copy.js': { formatWorktreeViewError },
+    '../view/worktree-view-errors.js': { toWorktreeViewError },
+    './settings.css': { default: {} },
+  });
+}
+
+test('Worktree storage directory setting loads, saves a relative path, and resets to default', async () => {
+  const writes = [];
+  const tracked = {
+    getWorktreePathSettings: async () => ({ worktreeRoot: '' }),
+    updateWorktreePathSettings: async (input) => {
+      writes.push(input);
+      return { worktreeRoot: input.worktreeRoot };
+    },
+  };
+  const h = await pathSettingsHarness(worktreeNotifications);
+  const input = { manager: tracked, t: (key) => en[key] };
+  try {
+    h.render('WorktreePathSettings', input);
+    await Promise.resolve();
+    await Promise.resolve();
+    let node = h.render('WorktreePathSettings', input);
+    const field = () => {
+      node = h.render('WorktreePathSettings', input);
+      return nodes(node).find((item) => item.type === 'input');
+    };
+    const button = (label) => nodes(node).find((item) => item.type === 'button' && item.props.children === label);
+    assert.equal(field().props.value, '');
+    assert.equal(field().props.placeholder, en['settings.worktreeRootPlaceholder']);
+    assert.equal(button(en['settings.worktreeRootSave']).props.disabled, true);
+    assert.equal(button(en['settings.worktreeRootReset']).props.disabled, true);
+    field().props.onChange({ currentTarget: { value: 'worktrees' } });
+    node = h.render('WorktreePathSettings', input);
+    assert.equal(button(en['settings.worktreeRootSave']).props.disabled, false);
+    button(en['settings.worktreeRootSave']).props.onClick();
+    await Promise.resolve();
+    await Promise.resolve();
+    node = h.render('WorktreePathSettings', input);
+    assert.deepEqual(writes[0], { worktreeRoot: 'worktrees', expectedWorktreeRoot: '' });
+    assert.equal(field().props.value, 'worktrees');
+    assert.ok(nodes(node).some((item) => item.props?.children === en['settings.worktreeRootSaved']));
+    const reset = nodes(node).find((item) => item.type === 'button' && item.props.children === en['settings.worktreeRootReset']);
+    assert.equal(reset.props.disabled, false);
+    reset.props.onClick();
+    await Promise.resolve();
+    await Promise.resolve();
+    node = h.render('WorktreePathSettings', input);
+    assert.deepEqual(writes[1], { worktreeRoot: '', expectedWorktreeRoot: 'worktrees' });
+    assert.equal(field().props.value, '');
+  } finally {
+    h.dispose();
+  }
+});
+
+test('Worktree storage directory errors keep the draft and report localized copy', async () => {
+  const diagnostics = createWorktreeDiagnostics();
+  const center = createNotificationCenter(diagnostics);
+  const manager = {
+    getWorktreePathSettings: async () => ({ worktreeRoot: '' }),
+    updateWorktreePathSettings: async () => {
+      throw Object.assign(new Error('invalid root'), { code: 'WORKTREE_PATH_INVALID', retryable: false, details: {} });
+    },
+  };
+  const h = await pathSettingsHarness(center);
+  const input = { manager, t: (key) => zh[key] };
+  try {
+    h.render('WorktreePathSettings', input);
+    await Promise.resolve();
+    await Promise.resolve();
+    let node = h.render('WorktreePathSettings', input);
+    nodes(node).find((item) => item.type === 'input').props.onChange({ currentTarget: { value: 'bad' } });
+    node = h.render('WorktreePathSettings', input);
+    nodes(node).find((item) => item.type === 'button' && item.props.children === zh['settings.worktreeRootSave']).props.onClick();
+    await Promise.resolve();
+    await Promise.resolve();
+    node = h.render('WorktreePathSettings', input);
+    assert.equal(nodes(node).find((item) => item.type === 'input').props.value, 'bad');
+    assert.ok(nodes(node).some((item) => item.props?.role === 'alert' &&
+      item.props.children === zh['error.worktreePathInvalid']));
+    assert.equal(diagnostics.getSnapshot()[0].status, 'reported');
+  } finally {
+    h.dispose();
+    center.dispose();
+  }
 });

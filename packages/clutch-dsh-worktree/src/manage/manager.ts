@@ -89,17 +89,30 @@ export class WorktreeManagerImpl implements WorktreeManagerService {
       subprocess: options.subprocess,
       signal: this.lifecycleController.signal,
     });
+    const worktreePathSettings = options.worktreePathSettings;
+    const readTrustedRoots = worktreePathSettings === undefined
+      ? undefined
+      : () => worktreePathSettings.trustedRoots();
     const sidecar = options.sidecar ?? new WorkspaceShardedSidecarRepository({
-      dshHome, signal: this.lifecycleController.signal,
+      dshHome,
+      signal: this.lifecycleController.signal,
+      trustedWorktreeRoots: readTrustedRoots,
     });
     this.context = {
       dsh: options.dsh,
       dshHome,
       git,
       sidecar,
-      transaction: new WorktreeMutationTransaction({ dshHome, git, sidecar, signal: this.lifecycleController.signal }),
+      transaction: new WorktreeMutationTransaction({
+        dshHome,
+        git,
+        sidecar,
+        signal: this.lifecycleController.signal,
+        trustedWorktreeRoots: readTrustedRoots,
+      }),
       idFactory: options.idFactory ?? (() => `wt_${randomBytes(6).toString('hex')}`),
       signal: this.lifecycleController.signal,
+      worktreePathSettings,
     };
     this.recoveryReady = this.startupRecovery();
   }

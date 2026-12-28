@@ -227,8 +227,13 @@ wire requestId 为 null-only；已有 attempt 时允许原 id 重试。运行时
 
 `WorktreeRecord.source` 记录来源类型：
 
-- `plugin`：在源 Git 根的专属池（`<repository-root>/.agents/worktrees/clutch/wt_<12-hex-chars>`）下新建；旧 Workspace/Home 池保持兼容；
-  池内仅创建自己的 `.gitignore`（`*`），不修改已有业务忽略文件。历史 DSH Home 外置路径保留用于读取、恢复和清理，不自动迁移；
+- `plugin`：在全局 Worktree 存放设置解析出的根下新建。留空时使用源 Git 根的专属池
+  `<repository-root>/.agents/worktrees/clutch/wt_<12-hex-chars>`；相对路径相对于源 Git 根解析且不得跳出仓库；
+  绝对路径由所有 Workspace 共用，目标始终为 `<root>/wt_<id>`。设置持久化在 DSH Home 的
+  `clutch-dsh-worktree/path-settings.json`，历史上使用过的绝对根作为可信根保留，以便设置变更后继续校验、
+  读取、恢复和清理已有记录。旧 Workspace/Home 池保持兼容；池内仅创建自己的 `.gitignore`（`*`），
+  位于仓库内的自定义根在新建或空目录时仅写入自己的忽略文件，不修改已有业务忽略文件。历史 DSH Home 外置路径保留用于
+  读取、恢复和清理，不自动迁移；
 - `external`：登记已存在的独立 Git linked worktree。
 
 ### Git 根目录与 Workspace 工作目录
@@ -1007,6 +1012,22 @@ preferences and requires healthy availability. Detached or ambiguous bindings ne
 Delegated Sessions default to result reporting only; other tools follow explicit preferences or
 command activation. Reporting guidance remains independent of delegation guidance.
 
+### Worktree storage directory preference (2026-12-28)
+
+The global storage directory is Host-owned and stored in
+`clutch-dsh-worktree/path-settings.json`, separate from relationship shards. An empty value keeps
+`<repository-root>/.agents/worktrees/clutch`; a relative value is normalized without allowing `..`
+to escape and resolves against each repository root; an absolute value is canonicalized, must not be
+a filesystem root, the plugin data directory, or an existing non-directory, and is shared across
+Workspaces. The file also accumulates the absolute resolved roots used by created Worktrees. These
+trusted roots keep sidecar lexical validation, target validation, recovery and disk cleanup working
+for records created under an earlier setting; changing the setting never moves or rejects existing
+Worktrees. Relative roots and absolute roots inside a repository get their own `.gitignore` (`*`)
+only when the directory is new or empty, without overwriting an existing ignore file; a root equal
+to the repository or Workspace root is rejected at creation. The setting applies only to Worktrees
+created afterwards. Official Forge missing-directory
+recovery still covers only its configured pool, not custom roots outside it.
+
 The optional Agent registration scope owns its command, listeners and per-Agent tools.
 When optional services arrive, the supported Node Host evaluates the shipped synchronous
 ESM graph in the dependency scope and starts registration for every live Agent before
@@ -1127,11 +1148,18 @@ requestId，覆盖手动恢复后已开始对话的情况；未知传输结果�
 共享指令读取对缺少 gitRootPath 的历史记录应用既有 Workspace 子目录投影，再校验 native cwd；
 此投影仅在内存中使用，不迁移原 Sidecar、Session 或指令。
 
-2026-11-09 官方恢复兼容方案替代原 Workspace 内池。新 checkout 根固定为源 Git 根的
+2026-11-09 官方恢复兼容方案替代原 Workspace 内池。默认的新 checkout 根为源 Git 根的
 `<repository-root>/.agents/worktrees/clutch/wt_<id>`，子目录 Workspace 访问需遵循原生审批；
 完整仓库仍位于该 checkout，公开 absolutePath 保留原 Workspace 的相对子目录。
 池中的独立 .gitignore 只包含 *；用户已有 .gitignore、配置、AGENTS 与业务文件不修改。
 Sidecar、锁、偏好始终在 DSH Home，禁止把它们随 checkout 放进业务目录。
+
+2026-12-28 起，新建根可由「设置 → Worktree → 通用 → Worktree 存放目录」覆盖。相对路径相对于
+每个 Workspace 的源 Git 根解析，绝对路径由所有 Workspace 共用；留空保持默认。设置写入
+`path-settings.json`，不写入 Sidecar 关系分片。创建前先解析目标根并把实际绝对根登记为可信根；
+路径校验、Sidecar 词法校验、恢复与磁盘清理使用当前设置及历史可信根，因此修改设置不会迁移或拒绝
+已有 Worktree。相对路径和位于仓库内的绝对根使用独立 `.gitignore` 避免污染源仓库；已有忽略文件
+不覆盖。官方 Forge 的缺失目录恢复仍只覆盖其配置池，自定义到池外的路径需用本插件或回到项目继续。
 
 Session 身份与不可变 original cwd 保留在 DSH；effective cwd 来自 workingDirectory.get
 或冷 Session 的 sessionQuery workingDirectory projection。冷观察在 finally 释放，

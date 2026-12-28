@@ -40,6 +40,7 @@ export const WORKTREE_ERROR_CODES = Object.freeze([
   'WORKTREE_SESSION_BUSY',
   'WORKTREE_ACTIVITY_UNAVAILABLE',
   'WORKTREE_FORGE_UNAVAILABLE',
+  'WORKTREE_PATH_INVALID',
 ] as const);
 
 export type WorktreeErrorCode = (typeof WORKTREE_ERROR_CODES)[number];
@@ -204,6 +205,7 @@ export * from './session-flow.js';
 export * from './native-changes.js';
 export * from './worktree-tool-changes.js';
 export * from './tool-settings.js';
+export * from './path-settings.js';
 export * from './windows-path.js';
 
 /** Runtime-only Git health projection; this value is never persisted in the sidecar. */
@@ -501,6 +503,8 @@ export const WORKTREE_REMOTE_METHODS = Object.freeze([
   'getToolRuntime',
   'getToolSettings',
   'updateToolSettings',
+  'getWorktreePathSettings',
+  'updateWorktreePathSettings',
   'watchToolChanges',
   'startGitWatch',
   'watchGitChanges',

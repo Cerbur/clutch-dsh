@@ -1,4 +1,4 @@
-import type { WorktreeManager, WorktreeRecord } from '../contract/index.js';
+import type { WorktreeManager, WorktreePathSettingsView, WorktreeRecord } from '../contract/index.js';
 import type {
   DshReadAdapter,
   GitWorktreeAdapter,
@@ -15,6 +15,13 @@ export interface RuntimeCwdInput {
   readonly sessionId: string;
 }
 
+/** Host-owned preference port consumed by Manage without owning its storage. */
+export interface WorktreePathSettingsPort {
+  read(): Promise<WorktreePathSettingsView>;
+  trustedRoots(): Promise<readonly string[]>;
+  rememberRoot(root: string): Promise<void>;
+}
+
 /**
  * Manage composition 配置；DSH adapter 必须只读，`dshHome` 划定插件 sidecar/worktree 的绝对存储边界。
  * Manage composition options; the DSH adapter must be read-only and `dshHome` defines the absolute storage boundary for plugin sidecars/worktrees.
@@ -25,6 +32,7 @@ export interface WorktreeManagerOptions {
 
   /** Optional DSH process capability used by the default local Git adapter. */
   readonly subprocess?: GitSubprocessRuntime;
+  readonly worktreePathSettings?: WorktreePathSettingsPort;
 
   /**
    * 可替换的底层端口主要用于 Host 组合与确定性测试；缺省时使用本地实现。

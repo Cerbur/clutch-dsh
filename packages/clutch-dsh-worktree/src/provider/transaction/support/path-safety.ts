@@ -10,13 +10,22 @@ import type { TransactionDependencies } from '../dependencies.js';
 import { providerError } from '../../types.js';
 
 export function assertGeneratedTarget(
-  dependencies: Pick<TransactionDependencies, 'dshHome'>,
+  dependencies: Pick<TransactionDependencies, 'dshHome' | 'trustedWorktreeRoots'>,
   input: CreateWorktreeTransactionInput,
   repositoryRoot = input.workspaceRoot,
-): void {
+): Promise<void> {
+  return assertGeneratedTargetAsync(dependencies, input, repositoryRoot);
+}
+
+async function assertGeneratedTargetAsync(
+  dependencies: Pick<TransactionDependencies, 'dshHome' | 'trustedWorktreeRoots'>,
+  input: CreateWorktreeTransactionInput,
+  repositoryRoot: string,
+): Promise<void> {
+  const trustedRoots = await dependencies.trustedWorktreeRoots?.() ?? [];
   if (
     !path.isAbsolute(input.targetPath) ||
-    !generatedPathAncestors(dependencies.dshHome, input.workspaceRoot, input.targetPath, repositoryRoot)
+    !generatedPathAncestors(dependencies.dshHome, input.workspaceRoot, input.targetPath, repositoryRoot, trustedRoots)
   ) {
     throw providerError(
       'WORKTREE_STATE_CONFLICT',
@@ -30,14 +39,15 @@ export function assertGeneratedTarget(
 }
 
 export async function assertSafeRemovalPath(
-  dependencies: Pick<TransactionDependencies, 'dshHome'>,
+  dependencies: Pick<TransactionDependencies, 'dshHome' | 'trustedWorktreeRoots'>,
   record: WorktreeRecord,
   workspaceRoot: string,
   repositoryRoot = workspaceRoot,
 ): Promise<void> {
   const targetPath = path.resolve(gitWorktreeRoot(record));
   if (record.source === 'plugin') {
-    await assertGeneratedPath(dependencies.dshHome, workspaceRoot, targetPath, true, repositoryRoot);
+    const trustedRoots = await dependencies.trustedWorktreeRoots?.() ?? [];
+    await assertGeneratedPath(dependencies.dshHome, workspaceRoot, targetPath, true, repositoryRoot, trustedRoots);
     return;
   }
 
@@ -48,12 +58,20 @@ export async function assertSafeRemovalPath(
 }
 
 export async function assertRecoverableCreatePath(
-  dependencies: Pick<TransactionDependencies, 'dshHome'>,
+  dependencies: Pick<TransactionDependencies, 'dshHome' | 'trustedWorktreeRoots'>,
   pending: Extract<PendingOperation, { readonly type: 'create-worktree' }>,
   workspaceRoot: string,
   repositoryRoot = workspaceRoot,
 ): Promise<void> {
-  await assertGeneratedPath(dependencies.dshHome, workspaceRoot, path.resolve(pending.targetPath), true, repositoryRoot);
+  const trustedRoots = await dependencies.trustedWorktreeRoots?.() ?? [];
+  await assertGeneratedPath(
+    dependencies.dshHome,
+    workspaceRoot,
+    path.resolve(pending.targetPath),
+    true,
+    repositoryRoot,
+    trustedRoots,
+  );
 }
 
 export async function assertNotSymlink(pathname: string, record: WorktreeRecord): Promise<void> {

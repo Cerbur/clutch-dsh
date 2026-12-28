@@ -27,6 +27,7 @@ export class WorktreeMutationTransaction {
       dshHome,
       git: options.git,
       sidecar: options.sidecar,
+      trustedWorktreeRoots: options.trustedWorktreeRoots,
       repositoryLock: new CrossProcessMutationLock({
         lockRoot: path.join(dshHome, 'clutch-dsh-worktree', 'locks'),
         signal: options.signal,

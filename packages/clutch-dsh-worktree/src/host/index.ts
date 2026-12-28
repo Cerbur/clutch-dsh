@@ -13,3 +13,4 @@ export type { DshHostReadContext } from './dsh-read-adapter.js';
 export { createWorktreeRemoteProjection } from './remote.js';
 export { WorktreeRemoteService } from './service.js';
 export type { WorktreeHostConfig } from './service.js';
+export { WorktreePathSettings, normalizeWorktreeRootSetting } from './path-settings.js';

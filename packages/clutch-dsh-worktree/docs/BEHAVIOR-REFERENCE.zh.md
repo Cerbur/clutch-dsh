@@ -32,7 +32,7 @@ Session 后，待该 Session 不再为空白，再次新建会创建新的 Sessi
 手动绑定恢复同样遵循此规则。历史子目录 Worktree 中的新 Session 也能获取共享指令；
 离开绑定目录后仍会停止注入这些指令。
 
-新 Worktree 位于 `<repository-root>/.agents/worktrees/clutch/wt_<id>/`，属于 DSH 默认 Worktree 池。如果初始化在进入 checkout 前中断，空会话留在原 Workspace。解决提示中的问题后可再次点击 **+**。如果原生 Session Store 缺少所需记录函数，初始化会在进入 checkout、写入记录或绑定前明确报告能力缺失；包加载失败保留原始原因。新 Session 仍归属原始 Workspace；接收任务输入前，由 DSH 记录执行目录和官方 Forge Worktree 事实。它们保留正常原生权限及用户的显式限制；在 Workspace Write 模式下，DSH 会让沙箱根目录随工作目录切换，Session 头部仍保留原目录。专属子池有自己的忽略文件。如果共享父池由 Clutch 首次创建，Clutch 同时写入 Forge 默认的忽略规则，使同级 checkout 不会出现在源仓库的 Git 状态中。已有父池保留原有规则。
+新 Worktree 默认位于 `<repository-root>/.agents/worktrees/clutch/wt_<id>/`，属于 DSH 默认 Worktree 池。可在**设置 → Worktree → 通用 → Worktree 存放目录**修改：留空使用默认目录；相对路径相对于每个 Workspace 所在 Git 仓库根目录解析，不能通过 `..` 跳出仓库；绝对路径由所有 Workspace 共用，新 Worktree 位于 `<绝对路径>/wt_<id>/`。相对路径或位于仓库内的绝对路径只在目录为新建或空目录时写入忽略规则，已有内容的目录保留原有规则；设置仅影响之后新建的 Worktree，已有 Worktree 保持原位。自定义到默认池之外的 Worktree 不受官方 Forge 缺失目录恢复覆盖。如果初始化在进入 checkout 前中断，空会话留在原 Workspace。解决提示中的问题后可再次点击 **+**。如果原生 Session Store 缺少所需记录函数，初始化会在进入 checkout、写入记录或绑定前明确报告能力缺失；包加载失败保留原始原因。新 Session 仍归属原始 Workspace；接收任务输入前，由 DSH 记录执行目录和官方 Forge Worktree 事实。它们保留正常原生权限及用户的显式限制；在 Workspace Write 模式下，DSH 会让沙箱根目录随工作目录切换，Session 头部仍保留原目录。专属子池有自己的忽略文件。如果共享父池由 Clutch 首次创建，Clutch 同时写入 Forge 默认的忽略规则，使同级 checkout 不会出现在源仓库的 Git 状态中。已有父池保留原有规则。
 
 每个 DSH profile 首次加载 Worktree 时，会将已安装的官方 Forge bundle 作为独立插件自动启用。卸载 Worktree 后，Forge 保持启用。新建的 Worktree Session 在**移出管理**或卸载本插件后仍保留原生 Worktree 记录；当前目录仍位于该 checkout 内时显示标签。官方 Forge 提供配置池内缺失 checkout 的恢复以及 **Continue in Project（回到项目继续）**。回到项目指向源 Git 根目录，并移除当前 Worktree 标签。官方 Forge 必须保持启用；它独立解释这些记录，不依赖本插件或其索引。
 

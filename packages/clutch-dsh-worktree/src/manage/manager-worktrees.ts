@@ -1,5 +1,9 @@
 import path from 'node:path';
-import { prepareWorktreePool } from '../provider/generated-path.js';
+import {
+  prepareWorktreePool,
+  resolveWorktreeRoot,
+  resolveWorktreeTarget,
+} from '../provider/generated-path.js';
 import { gitWorktreeRoot, isWorktreeGitCommit } from '../contract/index.js';
 import { projectWorktreePath, workspacePathInWorktree, worktreeWorkspaceAvailable } from '../provider/worktree-path.js';
 import { assertGeneratedNameAvailable, GeneratedWorktreeNameCollision } from '../provider/generated-name.js';
@@ -415,11 +419,25 @@ async function createWorktreeAttempt(
     }
   }
 
-  const targetPath = path.resolve(repositoryRoot, '.agents', 'worktrees', 'clutch', worktreeId);
+  const configuredRoot = (await context.worktreePathSettings?.read())?.worktreeRoot ?? '';
+  const resolvedRoot = resolveWorktreeRoot(repositoryRoot, configuredRoot);
+  if (
+    configuredRoot !== '' &&
+    (await samePhysicalPath(resolvedRoot, repositoryRoot) ||
+      await samePhysicalPath(resolvedRoot, workspace.rootPath))
+  ) {
+    throw providerError('WORKTREE_PATH_INVALID', 'Worktree storage directory cannot be the repository or Workspace root', {
+      workspaceRoot: repositoryRoot,
+      targetPath: resolvedRoot,
+    });
+  }
+  if (configuredRoot !== '') await context.worktreePathSettings?.rememberRoot(resolvedRoot);
+  const trustedRoots = await context.worktreePathSettings?.trustedRoots() ?? [];
+  const targetPath = resolveWorktreeTarget(repositoryRoot, worktreeId, configuredRoot);
 
-  // Validate the dedicated Workspace pool and its physical ancestors before creation.
-  validateGeneratedPath(context, repositoryRoot, targetPath, worktreeId);
-  await validatePhysicalGeneratedPath(context, repositoryRoot, targetPath);
+  // Validate the configured pool and its physical ancestors before creation.
+  validateGeneratedPath(context, repositoryRoot, targetPath, worktreeId, resolvedRoot);
+  await validatePhysicalGeneratedPath(context, repositoryRoot, targetPath, trustedRoots);
 
   // The default Workspace-sharded sidecar exposes the transaction seam. Legacy
   // injected stores keep the previous path below for compatibility with older
@@ -445,7 +463,7 @@ async function createWorktreeAttempt(
     await context.git.listWorktrees(workspace.rootPath),
   );
 
-  await prepareWorktreePool(context.dshHome, repositoryRoot, targetPath);
+  await prepareWorktreePool(context.dshHome, repositoryRoot, targetPath, trustedRoots);
   // Git precedes the sidecar relation commit point.
   try {
     await context.git.createWorktree(workspace.rootPath, targetPath, newBranch === undefined ? targetBranch : baseRef, newBranch);

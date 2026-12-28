@@ -7,6 +7,7 @@ import {
   type LockedSidecarStore,
   type SidecarMutation,
   type SidecarSnapshot,
+  SIDECAR_SCHEMA_VERSION,
   WorktreeProviderError,
   providerError,
 } from '../types.js';
@@ -29,8 +30,13 @@ export class SidecarPersistence {
 
   private readonly dshHome: string;
   private readonly mutationLock: CrossProcessMutationLock;
+  private readonly trustedWorktreeRoots?: () => Promise<readonly string[]>;
 
-  constructor({ dshHome, signal }: { readonly dshHome: string; readonly signal?: AbortSignal }) {
+  constructor({ dshHome, signal, trustedWorktreeRoots }: {
+    readonly dshHome: string;
+    readonly signal?: AbortSignal;
+    readonly trustedWorktreeRoots?: () => Promise<readonly string[]>;
+  }) {
     if (!path.isAbsolute(dshHome)) {
       throw providerError('SIDECAR_UNAVAILABLE', 'DSH Home must be an absolute path', { dshHome });
     }
@@ -42,6 +48,11 @@ export class SidecarPersistence {
     this.quarantineRoot = path.join(this.pluginRoot, 'cleanup-quarantine');
     this.createQuarantineRoot = path.join(this.pluginRoot, 'create-quarantine');
     this.mutationLock = new CrossProcessMutationLock({ lockRoot: this.lockRoot, signal });
+    this.trustedWorktreeRoots = trustedWorktreeRoots;
+  }
+
+  private async trustedRoots(): Promise<readonly string[]> {
+    return await this.trustedWorktreeRoots?.() ?? [];
   }
 
   getShardPath(workspaceId: string): string {
@@ -99,7 +110,13 @@ export class SidecarPersistence {
     let backup: SidecarSnapshot | undefined;
     try {
       if (!(await lstat(backupPath)).isFile()) throw new Error('Backup must be a regular file');
-      backup = validateSidecarSnapshot(JSON.parse(await readFile(backupPath, 'utf8')), backupPath, this.worktreeRoot);
+      backup = validateSidecarSnapshot(
+        JSON.parse(await readFile(backupPath, 'utf8')),
+        backupPath,
+        this.worktreeRoot,
+        SIDECAR_SCHEMA_VERSION,
+        await this.trustedRoots(),
+      );
       if (backup.workspaceId !== workspaceId || backup.pendingOperation?.id !== operationId ||
           backup.pendingOperation.type !== kind || backup.pendingOperation.phase !== 'recovery-needed') throw new Error('Backup identity mismatch');
     } catch (error) {
@@ -204,7 +221,13 @@ export class SidecarPersistence {
         cause: String(error),
       });
     }
-    const snapshot = validateSidecarSnapshot(parsed, shardPath, this.worktreeRoot);
+    const snapshot = validateSidecarSnapshot(
+      parsed,
+      shardPath,
+      this.worktreeRoot,
+      SIDECAR_SCHEMA_VERSION,
+      await this.trustedRoots(),
+    );
     if (snapshot.workspaceId !== workspaceId) {
       throw corrupt(shardPath, 'sidecar shard Workspace identity does not match its filename');
     }
@@ -285,7 +308,13 @@ export class SidecarPersistence {
     const result = await mutation(current.snapshot);
     lock.assertHeld();
     const next = stripLegacyRepositoryFields(
-      validateSidecarSnapshot(result.snapshot, this.getShardPath(workspaceId), this.worktreeRoot),
+      validateSidecarSnapshot(
+        result.snapshot,
+        this.getShardPath(workspaceId),
+        this.worktreeRoot,
+        SIDECAR_SCHEMA_VERSION,
+        await this.trustedRoots(),
+      ),
     );
     if (next.workspaceId !== workspaceId) {
       throw corrupt(this.getShardPath(workspaceId), 'sidecar mutation changed the Workspace identity');

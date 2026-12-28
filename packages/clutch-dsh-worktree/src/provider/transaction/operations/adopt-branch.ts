@@ -15,7 +15,7 @@ import type { TransactionDependencies } from '../dependencies.js';
 import { providerError } from '../../types.js';
 
 export async function adoptBranchWorktreeTransaction(
-  dependencies: Pick<TransactionDependencies, 'dshHome' | 'git' | 'repositoryLock' | 'sidecar'>,
+  dependencies: Pick<TransactionDependencies, 'dshHome' | 'git' | 'repositoryLock' | 'sidecar' | 'trustedWorktreeRoots'>,
   input: AdoptWorktreeBranchInput & { readonly workspaceRoot: string },
 ): Promise<void> {
   return withShardLock(dependencies, input.workspaceId, async (locked) => {

@@ -321,6 +321,7 @@ function assertGeneratedPluginPath(
   record: WorktreeRecord,
   pathname: string,
   generatedWorktreeRoot: string | undefined,
+  trustedRoots: readonly string[] = [],
 ): void {
   if (!generatedWorktreeRoot || record.source !== 'plugin') return;
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(record.worktreeId)) {
@@ -337,7 +338,9 @@ function assertGeneratedPluginPath(
     path.basename(path.dirname(pool)) === 'worktrees' &&
     path.basename(path.dirname(path.dirname(pool))) === '.agents' &&
     path.basename(checkout) === record.worktreeId;
-  if (!sameLexicalPath(checkout, expectedPath) && !workspacePool && !forgePool) {
+  const configuredPool = trustedRoots.some((root) =>
+    sameLexicalPath(checkout, path.resolve(root, record.worktreeId)));
+  if (!sameLexicalPath(checkout, expectedPath) && !workspacePool && !forgePool && !configuredPool) {
     throw corrupt(pathname, 'Worktree path is outside the generated DSH Home root');
   }
 }
@@ -348,18 +351,21 @@ export function validateSidecarSnapshot(
   pathname: string,
   generatedWorktreeRoot?: string,
   targetVersion?: typeof SIDECAR_SCHEMA_VERSION,
+  trustedRoots?: readonly string[],
 ): SidecarSnapshot;
 export function validateSidecarSnapshot(
   value: unknown,
   pathname: string,
   generatedWorktreeRoot: string | undefined,
   targetVersion: number,
+  trustedRoots?: readonly string[],
 ): SidecarSnapshot;
 export function validateSidecarSnapshot(
   value: unknown,
   pathname: string,
   generatedWorktreeRoot?: string,
   targetVersion: number = SIDECAR_SCHEMA_VERSION,
+  trustedRoots: readonly string[] = [],
 ): SidecarSnapshot {
   if (!isSupportedSchemaVersion(targetVersion)) {
     throw corrupt(pathname, 'unsupported sidecar schema version', { schemaVersion: targetVersion });
@@ -424,7 +430,7 @@ export function validateSidecarSnapshot(
       throw corrupt(pathname, 'sidecar contains duplicate Worktree IDs');
     }
     worktreeIds.add(record.worktreeId);
-    assertGeneratedPluginPath(record, pathname, generatedWorktreeRoot);
+    assertGeneratedPluginPath(record, pathname, generatedWorktreeRoot, trustedRoots);
   }
   for (const binding of value.bindings) {
     if (binding.workspaceId !== workspaceId) {
@@ -515,8 +521,9 @@ export function migrateSidecarSnapshot(
   pathname: string,
   generatedWorktreeRoot?: string,
   targetVersion: number = SIDECAR_SCHEMA_VERSION,
+  trustedRoots: readonly string[] = [],
 ): SidecarSnapshot {
-  return validateSidecarSnapshot(value, pathname, generatedWorktreeRoot, targetVersion);
+  return validateSidecarSnapshot(value, pathname, generatedWorktreeRoot, targetVersion, trustedRoots);
 }
 
 export function emptySnapshot(workspaceId: string): SidecarSnapshot {

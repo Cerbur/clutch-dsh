@@ -26,7 +26,7 @@ import { isSafeBranchName, isSafeBranchIdentity } from '../../git/branch-name.js
 import { assertLocalWorktreeBranch, localBranchExists, findBranchIdentity, canonicalBranchIdentity } from '../../git/branches.js';
 
 export async function createWorktreeTransaction(
-  dependencies: Pick<TransactionDependencies, 'dshHome' | 'git' | 'repositoryLock' | 'sidecar'>,
+  dependencies: Pick<TransactionDependencies, 'dshHome' | 'git' | 'repositoryLock' | 'sidecar' | 'trustedWorktreeRoots'>,
   input: CreateWorktreeTransactionInput,
 ): Promise<WorktreeRecord> {
   if (input.baseBranch === undefined && (!isWorktreeGitCommit(input.baseCommit) || input.newBranch === undefined)) {
@@ -50,7 +50,7 @@ export async function createWorktreeTransaction(
         const current = await locked.read();
         assertMutationAdmitted(current, input.workspaceId);
         assertRepositoryCompatible(current, repository.identity, input.workspaceId);
-        assertGeneratedTarget(dependencies, input, gitRoot);
+        await assertGeneratedTarget(dependencies, input, gitRoot);
 
         let existingGitWorktrees: readonly GitWorktreeInfo[] | undefined;
         if (dependencies.git.listBranchesWithWorktreePaths) {
@@ -191,7 +191,12 @@ export async function createWorktreeTransaction(
         });
 
         try {
-          await prepareWorktreePool(dependencies.dshHome, gitRoot, input.targetPath);
+          await prepareWorktreePool(
+            dependencies.dshHome,
+            gitRoot,
+            input.targetPath,
+            await dependencies.trustedWorktreeRoots?.() ?? [],
+          );
           await dependencies.git.createWorktree(
             input.workspaceRoot,
             input.targetPath,

@@ -101,6 +101,7 @@ export type {
 } from './manage/index.js';
 export {
   DshHostReadAdapter,
+  WorktreePathSettings,
   WorktreeRemoteService,
   createWorktreeRemoteProjection,
 } from './host/index.js';

@@ -10,6 +10,7 @@
 - 集中查找运行中、等待审批和完成后未读的任务。
 - 查看提交与差异、共享任务指引，让 Agent 将分支同步到基线。
 - 按需启用 Agent 工具，委派任务并在原会话中接收结果。
+- 在设置中调整新建 Worktree 的存放目录。
 
 ## 安装
 
@@ -85,7 +86,13 @@ dsh plugin --profile web add /absolute/path/to/clutch-dsh/packages/clutch-dsh-wo
 3. 确认后会创建 Worktree 并打开首个会话。如果 Forge 不可用，侧栏会显示新 Worktree，并提示会话创建失败。Forge 恢复后，点击该行的 **+** 即可打开会话。
 
 需要更新远端引用时，使用远端分支旁的 **Fetch**；列出分支不会自动访问远端。
-新 Worktree 仅继承已提交的文件，目录位于 `<repository-root>/.agents/worktrees/clutch/wt_<id>/`。
+新 Worktree 仅继承已提交的文件，默认位于 `<repository-root>/.agents/worktrees/clutch/wt_<id>/`。
+可在**设置 → Worktree → 通用 → Worktree 存放目录**修改存放位置：留空使用默认目录；相对路径
+（如 `worktrees`）相对于每个 Workspace 所在 Git 仓库根目录解析；绝对路径（如 `D:\worktrees`）
+由所有 Workspace 共用，新 Worktree 位于 `<绝对路径>/wt_<id>/`。相对路径或位于仓库内的绝对路径在
+新建或空目录中会自动写入忽略规则；已有内容的目录保留原有规则。更改仅影响之后新建的 Worktree，已有 Worktree
+保持原位并可继续管理。存放在默认 Worktree 池之外的 Worktree 不受官方 Forge 的缺失目录恢复覆盖，
+但仍可在 DSH 中正常使用和管理。
 
 接入已有目录时，切换到创建弹窗中的**导入**，选择 Worktree 后点击**导入 Worktree**。
 导入保留原目录及文件。列表仅显示尚未受管理、目录可用、绑定分支且不是仓库根的 Worktree。
