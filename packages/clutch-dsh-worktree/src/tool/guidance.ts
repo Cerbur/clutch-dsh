@@ -12,7 +12,8 @@ export const delegationModel = 'Before dispatch, honor the human\'s model or rea
 export const worktreeModelGuidance = 'Before spawning a Session, honor the human\'s model or reasoning requirements. With no such requirement, omit model to inherit the caller\'s effective provider, model and reasoning effort without querying clutch_worktree_models. When choosing a different model or task-specific route, call clutch_worktree_models if enabled and pass exact supported provider, model and reasoningEffort ids; never invent model ids.';
 
 // Compact new-tool contract retained in tool descriptions for complete personas (such as minimal).
-export const worktreeCollaborationContract = 'Asynchronous admission: wait for the collaborating Session to reply (or continue independent work you own) instead of busy-waiting. When replies arrive, evaluate results and iterate via clutch_worktree_send until the goal is complete; avoid empty polite replies once done.';
+export const worktreeCollaborationContract =
+  'Asynchronous admission to an ordinary DSH Session, not a native subagent. Never call wait_agent or list_agents for Worktree Sessions: they cannot receive clutch_worktree_send replies and keep your current turn open, blocking queued replies from starting your next turn. After dispatching or sending, if you have no separate independent work, briefly note what was sent and end the current turn (stop calling tools); do not poll via clutch_worktree_sessions, file reads or shell commands. Incoming replies wake your next turn automatically—evaluate the result and iterate via clutch_worktree_send until the goal is complete (ending the turn again while waiting); avoid empty polite replies once done.';
 
 function buildNewWorktreeGuidance(
   selected: ReadonlySet<string>,
@@ -25,6 +26,9 @@ function buildNewWorktreeGuidance(
   ];
   if (selected.has('clutch_worktree_spawn')) {
     const canSend = selected.has('clutch_worktree_send');
+    const listPollSource = selected.has('clutch_worktree_sessions')
+      ? 'clutch_worktree_sessions, Session/Worktree lists'
+      : 'Session/Worktree lists';
     lines.push(
       'Proactively use Worktrees and spawned Sessions when isolating features, running independent or parallel work, delegating implementation/fixes/reviews, or collaborating across branches—the user does not need to name a tool. Keep small tightly coupled edits in the current Session unless isolation or delegation helps.',
     );
@@ -40,13 +44,13 @@ function buildNewWorktreeGuidance(
     );
     lines.push(
       canSend
-        ? 'clutch_worktree_spawn and clutch_worktree_send are asynchronous admission: after dispatching work, wait for the collaborating Session to message back (or continue separate independent work you own) instead of spinning in sleep or polling loops.'
-        : 'clutch_worktree_spawn is asynchronous admission: after dispatching work, wait for the collaborating Session to message back (or continue separate independent work you own) instead of spinning in sleep or polling loops.',
+        ? `Ordinary DSH Sessions, not native subagents (asynchronous turn handoff): Worktree Sessions are ordinary DSH Sessions, not native subagents. NEVER call wait_agent or list_agents for them—those tools only track native subagents, will never receive clutch_worktree_send replies, and keeping your turn open blocks queued next-turn replies from waking your next turn. After calling clutch_worktree_spawn or clutch_worktree_send, unless you have separate independent work to perform right now, briefly note what you dispatched or sent and immediately end the current turn (stop calling tools). Do not poll or check progress via ${listPollSource}, file reads, git commands, tests, or sleep/bash/run_code loops; wait for the collaborating Session's queued next-turn reply to wake your next turn automatically.`
+        : `Ordinary DSH Sessions, not native subagents (asynchronous turn handoff): Worktree Sessions are ordinary DSH Sessions, not native subagents. NEVER call wait_agent or list_agents for them—those tools only track native subagents, will never receive Worktree Session replies, and keeping your turn open blocks queued next-turn replies from waking your next turn. After calling clutch_worktree_spawn, unless you have separate independent work to perform right now, briefly note what you dispatched and immediately end the current turn (stop calling tools). Do not poll or check progress via ${listPollSource}, file reads, git commands, tests, or sleep/bash/run_code loops; wait for the collaborating Session's queued next-turn reply to wake your next turn automatically.`,
     );
     lines.push(
       canSend
-        ? 'Autonomous multi-turn loop: when another Session messages you back, actively evaluate its outcome and keep driving the task to completion without waiting for unnecessary human intervention. If tests fail, requirements are incomplete, or review/follow-up work is needed, immediately send concrete follow-up instructions with clutch_worktree_send (or spawn additional Worktree Sessions) and keep iterating until everything is verified and complete. Pause for the human only when genuine product decisions, external/destructive actions or explicit approvals are required; once finished, present a clear summary to the human.'
-        : 'Autonomous multi-turn loop: when another Session messages you back, actively evaluate its outcome and keep driving the task to completion without waiting for unnecessary human intervention. Spawn additional Worktree Sessions if further isolated work is needed, or report remaining follow-ups to the human (messaging existing Sessions is not enabled in this Session). Pause for the human only when genuine product decisions, external/destructive actions or explicit approvals are required; once finished, present a clear summary to the human.',
+        ? 'Autonomous multi-turn loop: when a collaborating Session\'s queued reply wakes your next turn, actively evaluate its outcome and keep driving the task to completion without waiting for unnecessary human intervention. If tests fail, requirements are incomplete, or review/follow-up work is needed, immediately send concrete follow-up instructions with clutch_worktree_send (or spawn additional Worktree Sessions) and end the current turn again so the next queued reply can wake you—repeat until everything is verified and complete. Pause for the human only when genuine product decisions, external/destructive actions or explicit approvals are required; once finished, present a clear summary to the human.'
+        : 'Autonomous multi-turn loop: when a collaborating Session\'s queued reply wakes your next turn, actively evaluate its outcome and keep driving the task to completion without waiting for unnecessary human intervention. Spawn additional Worktree Sessions if further isolated work is needed (ending the current turn while waiting for their queued replies), or report remaining follow-ups to the human (messaging existing Sessions is not enabled in this Session). Pause for the human only when genuine product decisions, external/destructive actions or explicit approvals are required; once finished, present a clear summary to the human.',
     );
     lines.push(
       canSend
@@ -60,12 +64,12 @@ function buildNewWorktreeGuidance(
   }
   if (selected.has('clutch_worktree_send')) {
     lines.push(
-      'Bidirectional communication: Sessions in this Workspace may exchange messages freely with clutch_worktree_send (including parent-child back-and-forth, clarifying questions, progress updates, review feedback and re-verification) with no per-task message limit. Avoid empty polite acknowledgements once an exchange or task is done.',
+      'Bidirectional communication: Sessions in this Workspace may exchange messages freely with clutch_worktree_send (including parent-child back-and-forth, clarifying questions, progress updates, review feedback and re-verification) with no per-task message limit. Worktree Sessions are ordinary DSH Sessions, not native subagents: never call wait_agent or list_agents after sending—if you expect a reply and have no independent work right now, end the current turn (stop calling tools) so the queued next-turn reply can wake your next turn. Avoid empty polite acknowledgements once an exchange or task is done.',
     );
   }
   if (spawnedBy !== undefined && selected.has('clutch_worktree_send')) {
     lines.push(
-      `This Session was started by Session ${spawnedBy}. Use clutch_worktree_send({ sessionId: "${spawnedBy}", prompt: "..." }) whenever you need to ask clarifying questions, report blockers, share progress, or deliver final results with verification evidence. You can send multiple messages across turns as collaboration continues; stop messaging once the work is settled and no further reply is needed.`,
+      `This Session was started by Session ${spawnedBy}. Use clutch_worktree_send({ sessionId: "${spawnedBy}", prompt: "..." }) whenever you need to ask clarifying questions, report blockers, share progress, or deliver final results with verification evidence. You can send multiple messages across turns as collaboration continues; after sending a question or final report with no remaining work, end the current turn (stop calling tools; never call wait_agent or list_agents) so any follow-up from ${spawnedBy} wakes your next turn. Stop messaging once the work is settled and no further reply is needed.`,
     );
   }
   return lines;

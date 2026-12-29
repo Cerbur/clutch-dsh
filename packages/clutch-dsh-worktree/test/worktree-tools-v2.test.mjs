@@ -254,6 +254,11 @@ test('new Sessions receive all six new Worktree tools by default without manual 
   const assembled = await f.ctx.systemPrompt.assemble({ agent: f.main, scope: f.main, signal: f.signal });
   const guidance = assembled.sections.find((s) => s.name === 'clutch-worktree:delegation').text;
   assert.match(guidance, /Autonomous multi-turn loop/);
+  assert.match(guidance, /ordinary DSH Sessions, not native subagents/);
+  assert.match(guidance, /NEVER call wait_agent or list_agents/);
+  assert.match(guidance, /end the current turn \(stop calling tools\)/);
+  assert.match(guidance, /queued next-turn reply to wake your next turn automatically/);
+  assert.match(guidance, /Do not poll or check progress via clutch_worktree_sessions/);
   assert.match(guidance, /clutch_worktree_create/);
   assert.match(guidance, /clutch_worktree_spawn/);
   assert.match(guidance, /clutch_worktree_send/);
@@ -285,6 +290,8 @@ test('full autonomous multi-turn loop works across create, spawn, multiple bidir
   const childGuidance = childAssembly.sections.find((s) => s.name === 'clutch-worktree:delegation').text;
   assert.match(childGuidance, /This Session was started by Session main/);
   assert.match(childGuidance, /clutch_worktree_send/);
+  assert.match(childGuidance, /end the current turn/);
+  assert.match(childGuidance, /wait_agent.*list_agents/);
 
   // Child sends progress/question back to main (no DELEGATION_CYCLE, no ReportToken).
   const reply1 = await f.run(
@@ -978,10 +985,17 @@ test('new tool schemas omit instructions noise on unrelated tools, validate boun
   }
   for (const name of ['clutch_worktree_spawn', 'clutch_worktree_send']) {
     const desc = assembly.tools.find((tool) => tool.name === name).description;
-    assert.match(desc, /Asynchronous admission/);
+    assert.match(desc, /Asynchronous admission to an ordinary DSH Session, not a native subagent/);
+    assert.match(desc, /Never call wait_agent or list_agents/);
+    assert.match(desc, /end the current turn \(stop calling tools\)/);
+    assert.match(desc, /do not poll via clutch_worktree_sessions, file reads or shell commands/);
     assert.match(desc, /iterate via clutch_worktree_send until the goal is complete/);
     assert.match(desc, /avoid empty polite replies/);
   }
+  const sessionsDesc = assembly.tools.find((tool) => tool.name === 'clutch_worktree_sessions').description;
+  assert.match(sessionsDesc, /ordinary DSH Sessions, not native subagents/);
+  assert.match(sessionsDesc, /never use wait_agent or list_agents/);
+  assert.match(sessionsDesc, /not to poll for replies—end the current turn/);
   // Rejects removed workspaceId and out-of-range/non-integer limits.
   for (const [name, args] of [
     ['clutch_worktree_list', { workspaceId: 'ws' }],
@@ -1193,7 +1207,13 @@ test('new guidance omits disabled clutch_worktree_send and clutch_worktree_model
   const assembly = await f.ctx.systemPrompt.assemble({ agent: f.main, scope: f.main, signal: f.signal });
   const guidance = assembly.sections.find((s) => s.name === 'clutch-worktree:delegation').text;
   assert.match(guidance, /clutch_worktree_spawn/);
-  assert.doesNotMatch(guidance, /with clutch_worktree_send|and clutch_worktree_send|call clutch_worktree_models/);
+  assert.match(guidance, /ordinary DSH Sessions, not native subagents/);
+  assert.match(guidance, /NEVER call wait_agent or list_agents/);
+  assert.match(guidance, /end the current turn \(stop calling tools\)/);
+  assert.doesNotMatch(
+    guidance,
+    /with clutch_worktree_send|and clutch_worktree_send|call clutch_worktree_models|via clutch_worktree_sessions/,
+  );
   assert.match(guidance, /Model discovery is not enabled/);
   assert.match(guidance, /messaging existing Sessions is not enabled/);
 });

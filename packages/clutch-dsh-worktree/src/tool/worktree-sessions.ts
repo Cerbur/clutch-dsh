@@ -74,7 +74,7 @@ export function registerWorktreeSessions(context: ToolContext): void {
   const { add, agent, options, check, scope } = context;
   add(
     'clutch_worktree_sessions',
-    'List Sessions in the calling Workspace, optionally filtered by worktreeId or query. Returns workspaceId, callerSessionId, bounded sessions (sessionId, worktreeId, branch, bindingStatus, cwd, observed status, title and per-entry diagnostic), total and truncated. Read-only; does not return message transcripts. Use to find targets for clutch_worktree_send or inspect current execution status.',
+    'List ordinary DSH Sessions in the calling Workspace, optionally filtered by worktreeId or query. Returns workspaceId, callerSessionId, bounded sessions (sessionId, worktreeId, branch, bindingStatus, cwd, observed status, title and per-entry diagnostic), total and truncated. Read-only; does not return message transcripts. These are ordinary DSH Sessions, not native subagents: never use wait_agent or list_agents to wait on or enumerate them. Use for discovery or explicit status checks, not to poll for replies—end the current turn so incoming clutch_worktree_send replies wake your next turn.',
     sessionsArgs,
     output.object(
       {

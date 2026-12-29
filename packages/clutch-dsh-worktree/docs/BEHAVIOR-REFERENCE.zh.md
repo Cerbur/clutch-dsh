@@ -245,7 +245,9 @@ Git-root Session 保留原有预览范围。
 | `clutch_worktree_send` | `sessionId`、`prompt`、可选 `mode` | 向同 Workspace 内任意其他已授权 Session 发送 Agent relay（默认 `queue`，可选 `steer`）；无一次性次数限制、无回调封禁、允许父子双向多轮协作，仅拒绝发给自己（`SELF_MESSAGE_FORBIDDEN`）。 |
 
 新派发的 Worktree 会话始终会显式获得 `clutch_worktree_send`（即使该 Worktree 裁剪或关闭了自动注入，也不会丢失回信能力），同时按该 Worktree 配置获得其余新版工具（默认全选），可跨多轮回复、
-人类插话与进程重启自由双向沟通。若历史会话的原生工具历史、assistant tool-call 或系统 SDK
+人类插话与进程重启自由双向沟通。Worktree 会话属于普通 DSH Session 而非原生 subagent：系统指导与
+`clutch_worktree_spawn` / `clutch_worktree_send` / `clutch_worktree_sessions` 的工具描述（兼容 `minimal`
+等完整 persona）均明确禁止调用 `wait_agent` / `list_agents` 或轮询等待，要求派发或追发后若无独立工作即立即结束当前轮次，让进入 `next-turn` 队列的回复自动唤醒下一轮继续自主迭代。若历史会话的原生工具历史、assistant tool-call 或系统 SDK
 中已使用七个已遗弃的旧工具（`clutch_new_worktree`、`clutch_list_worktrees`、`clutch_span_worktree`、
 `clutch_list_models`、`clutch_list_sessions`、`clutch_send_message`、`clutch_report_result`），
 插件会自动继续为该历史会话保留旧工具及原有行为，避免中断旧会话。

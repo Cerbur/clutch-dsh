@@ -300,7 +300,12 @@ New Sessions default to the six autonomous Worktree tools:
 Spawned Worktree Sessions always receive `clutch_worktree_send` explicitly (even if that
 Worktree narrowed or disabled automatic tool injection) plus the Worktree's selected new tools
 (all six by default), and can message the calling Session or peers freely across turns, direct
-human input and restarts. Resumed older Sessions whose native tool history, assistant tool-calls or
+human input and restarts. Worktree Sessions are ordinary DSH Sessions rather than native
+subagents: both scoped guidance and the tool descriptions (`clutch_worktree_spawn`,
+`clutch_worktree_send`, `clutch_worktree_sessions`, covering `minimal` personas) instruct agents
+not to call `wait_agent` or `list_agents` or poll for replies, and to end the current turn after
+dispatch or follow-up when no separate independent work remains so queued `next-turn` replies
+wake the next turn automatically. Resumed older Sessions whose native tool history, assistant tool-calls or
 system SDK already reference the seven deprecated legacy tools (`clutch_new_worktree`,
 `clutch_list_worktrees`, `clutch_span_worktree`, `clutch_list_models`, `clutch_list_sessions`,
 `clutch_send_message`, `clutch_report_result`) automatically remain on those legacy tools so

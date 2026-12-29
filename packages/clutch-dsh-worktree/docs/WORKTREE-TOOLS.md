@@ -509,7 +509,15 @@ Key lifecycle and compatibility rules:
    the browser Agent steer strip), model validation before creation, partial-failure identity
    preservation, and all `TOOL-SCHEMA-STANDARD.md` contract checks remain enforced across all
    thirteen tools.
-4. **Autonomous workflow guidance**: `src/tool/guidance.ts` emits new orchestration guidance
-   when `clutch_worktree_*` tools are active, encouraging proactive Worktree creation, spawning,
-   bidirectional follow-ups and continuous iteration until the goal is verified and complete,
-   while retaining legacy guidance unchanged when legacy tools are active.
+4. **Autonomous workflow guidance and non-subagent turn handoff**: `src/tool/guidance.ts`
+   emits new orchestration guidance when `clutch_worktree_*` tools are active, encouraging
+   proactive Worktree creation, spawning, bidirectional follow-ups and continuous iteration
+   until the goal is verified and complete, while retaining legacy guidance unchanged when
+   legacy tools are active. Both the scoped guidance and the compact tool descriptions on
+   `clutch_worktree_spawn`, `clutch_worktree_send` and `clutch_worktree_sessions` (so complete
+   personas such as `minimal` also retain the contract) explicitly state that Worktree
+   Sessions are ordinary DSH Sessions—not native subagents—forbid calling `wait_agent` or
+   `list_agents` or polling (`clutch_worktree_sessions`, file reads, shell commands), and
+   instruct the caller to end the current turn (stop calling tools) after dispatch/follow-up
+   when no independent work remains so queued `next-turn` replies wake the next turn
+   automatically.
