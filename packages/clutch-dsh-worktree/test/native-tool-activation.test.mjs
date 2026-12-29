@@ -57,7 +57,7 @@ test(`current DSH admits automatic ${scope} tools before first ${mode} assembly 
     return agent;
   };
   const existing = await create('existing');
-  let selection = { enabled: true, tools: ['clutch_list_worktrees', 'clutch_list_models'] };
+  let selection = { enabled: true, tools: ['clutch_worktree_list', 'clutch_worktree_models'] };
   let reads = 0;
   let gitReads = 0;
   let notify;
@@ -66,7 +66,7 @@ test(`current DSH admits automatic ${scope} tools before first ${mode} assembly 
   const owner = await ctx.plugin(async (inner) => registerWorktreeTools(inner, {
     settings: {
       read: async (target) => {
-        if (target.kind === 'general') return { enabled: true, tools: ['clutch_list_sessions'] };
+        if (target.kind === 'general') return { enabled: true, tools: ['clutch_worktree_sessions'] };
         assert.equal(target.kind, scope);
         reads++;
         return selection;
@@ -95,7 +95,7 @@ test(`current DSH admits automatic ${scope} tools before first ${mode} assembly 
       await assert.rejects(tool.execute({}, { agent: other, signal }), /calling Session/);
     }
     const assembled = await ctx.systemPrompt.assemble({ agent, scope: agent, signal, toolStep });
-    assert.match(assembled.sections.find((s) => s.name === 'clutch-worktree:delegation').text, /clutch_list_worktrees/);
+    assert.match(assembled.sections.find((s) => s.name === 'clutch-worktree:delegation').text, /clutch_worktree_list/);
     if (mode === 'native') assert.deepEqual(assembled.tools.map((tool) => tool.name).sort(), selection.tools.toSorted());
     else {
       assert.deepEqual(assembled.tools.map((tool) => tool.name), ['run_code']);
@@ -105,8 +105,8 @@ test(`current DSH admits automatic ${scope} tools before first ${mode} assembly 
     }
   }
   await command.handler({ agent: existing, rawInput: '', signal });
-  assert.ok(capture(existing).tools.has('clutch_list_sessions'), 'command adds General selection to automatic capabilities');
-  assert.ok(!capture(fresh).tools.has('clutch_list_sessions'), 'command is exact-Agent scoped');
+  assert.ok(capture(existing).tools.has('clutch_worktree_sessions'), 'command adds General selection to automatic capabilities');
+  assert.ok(!capture(fresh).tools.has('clutch_worktree_sessions'), 'command is exact-Agent scoped');
   const beforeGit = gitReads;
   selection = { enabled: false, tools: [] };
   const disabled = await create('disabled');
@@ -116,7 +116,7 @@ test(`current DSH admits automatic ${scope} tools before first ${mode} assembly 
   assert.equal(retained.tools.size, 3, 'previously enabled capabilities retain Agent lifetime');
   await sessionBound(fresh, signal);
   assert.equal(capture(fresh).tools.size, 0, 'a newly bound Session discards provisional selections');
-  selection = { enabled: true, tools: ['clutch_list_models'] };
+  selection = { enabled: true, tools: ['clutch_worktree_models'] };
   const target = { kind: scope, workspaceId: 'ws', ...(scope === 'worktree' ? { worktreeId: 'wt' } : {}) };
   const beforeUpdate = reads;
   notify({ ...target, workspaceId: 'other' }, selection);
@@ -224,7 +224,7 @@ test(`rc.1 Forge ${hold} with ${first} loaded first`, async (t) => {
         if (kind !== 'worktree') return { enabled: false, tools: [] };
         reading.resolve();
         await release.promise;
-        return { enabled: true, tools: ['clutch_list_models'] };
+        return { enabled: true, tools: ['clutch_worktree_models'] };
       },
       subscribe: () => () => {},
     },
@@ -256,7 +256,7 @@ test(`rc.1 Forge ${hold} with ${first} loaded first`, async (t) => {
     await agent.whenIdle();
     assert.equal(checked, 1);
     assert.equal(requests.length, 1);
-    assert.deepEqual(requests[0].tools.map(({ name }) => name), ['clutch_list_models']);
+    assert.deepEqual(requests[0].tools.map(({ name }) => name), ['clutch_worktree_models']);
     return;
   }
   const refresh = pending ? remote.bindSession({ sessionId, workspaceId: 'ws', worktreeId: 'wt' }) : undefined;
@@ -289,7 +289,7 @@ test(`rc.1 Forge ${hold} with ${first} loaded first`, async (t) => {
     await agent.whenIdle();
     assert.equal(checked, 1);
     assert.equal(requests.length, 1);
-    assert.deepEqual(requests[0].tools.map(({ name }) => name), ['clutch_list_models']);
+    assert.deepEqual(requests[0].tools.map(({ name }) => name), ['clutch_worktree_models']);
     return;
   }
   if (hold === 'healthy external input') {
@@ -307,7 +307,7 @@ test(`rc.1 Forge ${hold} with ${first} loaded first`, async (t) => {
     followup();
     await agent.whenIdle();
     assert.equal(requests.length, 2);
-    assert.deepEqual(requests[1].tools.map(({ name }) => name), ['clutch_list_models']);
+    assert.deepEqual(requests[1].tools.map(({ name }) => name), ['clutch_worktree_models']);
     return;
   }
   const listeners = () => ctx.events._hooks['agent/inbox/inserted']?.length ?? 0;
@@ -329,7 +329,7 @@ test(`rc.1 Forge ${hold} with ${first} loaded first`, async (t) => {
   assert.equal(checked, creating ? 0 : 1);
   assert.equal(creations.waitingOf(agent.session), creating ? 'creation' : 'restoration');
   assert.equal(requests.length, 0, 'no model call before the official hold releases');
-  assert.deepEqual([...capture(agent).tools.keys()], pending ? ['clutch_list_models'] : []);
+  assert.deepEqual([...capture(agent).tools.keys()], pending ? ['clutch_worktree_models'] : []);
   if (creating) {
     state.request = null;
     creations.recheck(agent.session);
@@ -339,7 +339,7 @@ test(`rc.1 Forge ${hold} with ${first} loaded first`, async (t) => {
   await agent.whenIdle();
   assert.equal(requests.length, 1, 'the original input is delivered exactly once');
   assert.equal(creations.waitingOf(agent.session), null);
-  if (pending) assert.deepEqual(requests[0].tools.map(({ name }) => name), ['clutch_list_models']);
+  if (pending) assert.deepEqual(requests[0].tools.map(({ name }) => name), ['clutch_worktree_models']);
 });
 
 for (const mode of ['native', 'ptc']) for (const fork of [false, true])
@@ -356,9 +356,9 @@ test(`rc.1 ${mode} admits ${fork ? 'a fork after remote binding' : 'Local after 
     sessions: ctx.sessions, sessionPersistence: { list: async () => [] },
     workingDirectory: { get: () => cwd },
   });
-  const local = 'clutch_list_worktrees';
-  const managed = 'clutch_list_models';
-  const manual = 'clutch_list_sessions';
+  const local = 'clutch_worktree_list';
+  const managed = 'clutch_worktree_models';
+  const manual = 'clutch_worktree_sessions';
   const bindingRead = Promise.withResolvers();
   const resumeBinding = Promise.withResolvers();
   const signal = new globalThis.AbortController().signal;
@@ -391,7 +391,7 @@ test(`rc.1 ${mode} admits ${fork ? 'a fork after remote binding' : 'Local after 
         if (kind === 'local' && pause) {
           pause.entered.resolve();
           await pause.release.promise;
-          return { enabled: true, tools: ['clutch_new_worktree'] };
+          return { enabled: true, tools: ['clutch_worktree_create'] };
         }
         await setImmediate();
         return { enabled, tools: [kind === 'local' ? local : managed] };
@@ -451,7 +451,7 @@ test(`rc.1 ${mode} admits ${fork ? 'a fork after remote binding' : 'Local after 
   if (!fork) {
     await command.handler({ agent, signal, rawInput: '' });
     pause = { entered: Promise.withResolvers(), release: Promise.withResolvers() };
-    notify({ kind: 'local', workspaceId: 'ws' }, { enabled: true, tools: ['clutch_new_worktree'] });
+    notify({ kind: 'local', workspaceId: 'ws' }, { enabled: true, tools: ['clutch_worktree_create'] });
     await pause.entered.promise;
     cwd = '/worktree';
     failBind = false;
@@ -484,7 +484,7 @@ test(`current ${mode}/${scope} automatic probe failures preserve ordinary reques
   let disposed = false;
   let cwdMismatch = false;
   let confirmedDenial;
-  let selected = ['clutch_list_worktrees'];
+  let selected = ['clutch_worktree_list'];
   let probes = 0;
   const probe = (name) => {
     if (name !== failure) return;
@@ -527,7 +527,7 @@ test(`current ${mode}/${scope} automatic probe failures preserve ordinary reques
     const agent = await create();
     const set = capture(agent);
     assert.ok(set.tools.has('ordinary_native_tool'));
-    assert.equal(set.tools.has('clutch_list_worktrees'), automatic && scope === 'local' && failure === 'listWorktrees');
+    assert.equal(set.tools.has('clutch_worktree_list'), automatic && scope === 'local' && failure === 'listWorktrees');
     assert.equal(set.tools.has('clutch_report_result'), false);
     if (automatic && (scope === 'worktree' || failure !== 'listWorktrees')) assert.equal(probes, before + 1);
     const count = requests.length;
@@ -541,18 +541,18 @@ test(`current ${mode}/${scope} automatic probe failures preserve ordinary reques
   automatic = true;
   failure = undefined;
   const retained = await create();
-  assert.ok(capture(retained).tools.has('clutch_list_worktrees'));
-  selected = ['clutch_list_worktrees', 'clutch_list_models'];
+  assert.ok(capture(retained).tools.has('clutch_worktree_list'));
+  selected = ['clutch_worktree_list', 'clutch_worktree_models'];
   failure = 'listBindings';
   const before = probes;
   await ctx.serial(retained.ctx, 'agent/created', { agent: retained, signal });
   assert.equal(probes, before + 1);
   const degraded = capture(retained);
-  assert.ok(degraded.tools.has('clutch_list_worktrees'), 'previous capabilities retain Agent lifetime');
-  assert.equal(degraded.tools.has('clutch_list_models'), false, 'failed probe cannot expand an existing capability set');
+  assert.ok(degraded.tools.has('clutch_worktree_list'), 'previous capabilities retain Agent lifetime');
+  assert.equal(degraded.tools.has('clutch_worktree_models'), false, 'failed probe cannot expand an existing capability set');
   assert.equal(degraded.tools.has('clutch_report_result'), false, 'degradation cannot grant reporting');
   failure = 'listWorktrees';
-  await assert.rejects(degraded.tools.get('clutch_list_worktrees').execute({}, { agent: retained, signal }), /WORKTREE_STORE_CORRUPT/);
+  await assert.rejects(degraded.tools.get('clutch_worktree_list').execute({}, { agent: retained, signal }), /WORKTREE_STORE_CORRUPT/);
   for (failure of ['getSession', 'settings', 'listBindings', ...(scope === 'worktree' ? ['listWorktrees'] : []), 'authorize']) {
     const agent = await create();
     cancelled = new globalThis.AbortController();

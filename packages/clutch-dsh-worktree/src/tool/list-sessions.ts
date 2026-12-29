@@ -14,11 +14,12 @@ const listSessionsArgs = workspace
   })
   .strict();
 
+/** @deprecated Retained for existing Sessions; use `clutch_worktree_sessions` in new Sessions. */
 export function registerListSessions(context: ToolContext): void {
   const { add, options, check, scope } = context;
   add(
     'clutch_list_sessions',
-    'Find Workspace Sessions for follow-ups or explicit human status questions. Returns ids, bindings, observed status, titles and per-entry diagnostics. Read-only; no transcripts or verified completion. These are ordinary Sessions, not native subagents. Do not use for routine monitoring.',
+    'Deprecated: use clutch_worktree_sessions in new Sessions. Find Workspace Sessions for follow-ups or explicit human status questions. Returns ids, bindings, observed status, titles and per-entry diagnostics. Read-only; no transcripts or verified completion. These are ordinary Sessions, not native subagents. Do not use for routine monitoring.',
     listSessionsArgs,
     output.object(
       {

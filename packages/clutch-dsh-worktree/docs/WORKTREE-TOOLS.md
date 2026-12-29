@@ -474,3 +474,50 @@ Worktree importer lines reuse existing lockfile snapshots without changing other
 
 Live dispatch against an LLM account is separate from deterministic regression validation.
 This implementation does not install into or modify the user's running DSH profile.
+
+## Autonomous v2 toolset and legacy deprecation (2026-12-29)
+
+To support autonomous multi-turn Worktree orchestration without forced human intervention
+between worker replies and follow-up turns, the plugin introduces six new default tools and
+marks the seven previous tools deprecated for backward compatibility with older Sessions:
+
+| New tool (default) | Replaces (deprecated) | Notes |
+| --- | --- | --- |
+| `clutch_worktree_create` | `clutch_new_worktree` | Creates a managed Worktree and branch from captured HEAD (using lightweight `getWorkspaceGitState` on Local/Main instead of full branch enumeration) or explicit base, with optional shared instructions. |
+| `clutch_worktree_list` | `clutch_list_worktrees` | Fast bounded Worktree discovery for the calling Workspace (`includeArchived` default `false`, `includeBranches` default `false` to skip heavy `git for-each-ref` scans unless requested, plus `query` and `limit` 1..200 with local-first branch ordering). |
+| `clutch_worktree_spawn` | `clutch_span_worktree` | Creates, binds and starts a native Session in an active healthy Worktree via `worktreeId`, returning `branch` and `absolutePath` alongside `sessionId`, inheriting or overriding the validated model, always explicitly granting `clutch_worktree_send` plus the Worktree's enabled new tools on the child without one-shot report tokens or callback locks. |
+| `clutch_worktree_models` | `clutch_list_models` | Read-only model/reasoning discovery. |
+| `clutch_worktree_sessions` | `clutch_list_sessions` | Bounded Workspace Session discovery (`worktreeId`, `query`, `limit` 1..100) reading bindings/Worktrees once (no N+1 Git scans), snapshotting in bounded batches of 4, and returning `callerSessionId`, per-entry `branch`, `total`, and `truncated`. |
+| `clutch_worktree_send` | `clutch_send_message`, `clutch_report_result` | Open bidirectional Agent relay (`queue` or `steer`) to any other authorized Session in the same Workspace with no per-task token cap, no callback-blocking gate, no ancestor ban, and no in-memory `requestId` retry lock. Self-send fails with `SELF_MESSAGE_FORBIDDEN`. |
+
+Key lifecycle and compatibility rules:
+
+1. **Default-enabled preferences**: missing `general`, `local` and `worktree` preference files
+   now default to `{ enabled: true, tools: WORKTREE_TOOL_IDS }`, so new Sessions (and newly
+   spawned Worktree Sessions) receive all six new tools out of the box. Existing v1 preference
+   files storing legacy IDs normalize cleanly to the canonical six new IDs while preserving an
+   explicit `enabled: false` choice.
+2. **Old vs. new Session routing**: `src/tool/session-mode.ts` inspects native `toolHistory()`,
+   `requestHeader().tools`, assistant `tool-call` blocks, and system SDK/guidance text (never
+   user messages) to detect resumed Sessions that already used legacy tools. Those older
+   Sessions automatically stay on the deprecated legacy toolset (and legacy `clutch_span_worktree`
+   children stay on `clutch_report_result` + legacy tools) without mixing tool generations.
+   Brand-new Sessions never expose deprecated tools.
+3. **Preserved hard boundaries**: Workspace scoping, native membership, physical cwd/binding
+   authorization (including archived healthy follow-ups and strict Workspace-root write gates),
+   native `agent-message`/`relay` provenance (keeping `clutch-worktree-relay:<sha256>` ids for
+   the browser Agent steer strip), model validation before creation, partial-failure identity
+   preservation, and all `TOOL-SCHEMA-STANDARD.md` contract checks remain enforced across all
+   thirteen tools.
+4. **Autonomous workflow guidance and non-subagent turn handoff**: `src/tool/guidance.ts`
+   emits new orchestration guidance when `clutch_worktree_*` tools are active, encouraging
+   proactive Worktree creation, spawning, bidirectional follow-ups and continuous iteration
+   until the goal is verified and complete, while retaining legacy guidance unchanged when
+   legacy tools are active. Both the scoped guidance and the compact tool descriptions on
+   `clutch_worktree_spawn`, `clutch_worktree_send` and `clutch_worktree_sessions` (so complete
+   personas such as `minimal` also retain the contract) explicitly state that Worktree
+   Sessions are ordinary DSH Sessions—not native subagents—forbid calling `wait_agent` or
+   `list_agents` or polling (`clutch_worktree_sessions`, file reads, shell commands), and
+   instruct the caller to end the current turn (stop calling tools) after dispatch/follow-up
+   when no independent work remains so queued `next-turn` replies wake the next turn
+   automatically.

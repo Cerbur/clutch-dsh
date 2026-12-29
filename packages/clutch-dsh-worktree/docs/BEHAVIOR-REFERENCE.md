@@ -278,10 +278,46 @@ Retrying a status check reads the runtime status again. Its diagnostic clears wh
 
 With Node's default synchronous ESM support, existing Agents can use the selected tools on their first turn after plugin activation. With asynchronous module loading, tools become available when registration finishes. Closing a Session during reload releases that Agent's tools while other live Agents retain theirs.
 
-Open **Settings → Worktree → General** and turn on **Worktree tools**, then select the
-capabilities you want. Both tool switches start off. Run `/cluworktree` in a Session belonging to a
-Workspace or an active managed Worktree to enable your selected capabilities. Turning the general
-switch off removes the command; deselecting every capability turns the switch off automatically.
+Open **Settings → Worktree → General** to adjust **Worktree tools** (`/cluworktree`), or open
+**Dashboard → Settings** for Local/Main or a managed Worktree to adjust **Automatically inject
+Worktree tools**. Both switches now default to **on** with all six new capabilities selected
+when no saved preference file exists; turning a switch off or deselecting every capability
+disables injection for future Sessions in that scope (and turning General off removes
+`/cluworktree`). Existing preference files saved with legacy tool IDs remain valid and retain
+their enabled/disabled state.
+
+New Sessions default to the six autonomous Worktree tools:
+
+| Tool | Parameters | Behavior |
+| --- | --- | --- |
+| `clutch_worktree_create` | `name`, optional `baseBranch`, `instructions` | Creates a new branch at the calling Session's committed Worktree HEAD (or Workspace root HEAD, including detached HEAD) or an explicit local/fetched remote base. |
+| `clutch_worktree_list` | optional `includeBranches`, `includeArchived`, `query`, `limit` | Lists active managed Worktrees in the calling Workspace (`limit` default 50, max 200) with `totalWorktrees` and `truncated`. Skips branch enumeration unless `includeBranches: true` (local-first, bounded, no fetch). |
+| `clutch_worktree_spawn` | `worktreeId`, `prompt`, optional `model`, `title` | Creates a native Session, binds it to an active healthy Worktree, validates/configures its model, prepares the Worktree's enabled new tools on the child, and delivers the initial Agent relay. Returns `branch` and `absolutePath` alongside `sessionId`. |
+| `clutch_worktree_models` | optional `provider` | Lists native provider/model routes, reasoning efforts and provider failures alongside current and default models. |
+| `clutch_worktree_sessions` | optional `worktreeId`, `query`, `limit` | Lists bounded Sessions in the calling Workspace (`limit` default 30, max 100) using single-fetch binding/Worktree checks and concurrent snapshot batches, returning `callerSessionId`, `branch`, `total`, and `truncated`. |
+| `clutch_worktree_send` | `sessionId`, `prompt`, optional `mode` | Sends an Agent relay (`queue` default, or `steer`) to any other authorized Session in the same Workspace with no per-task message limit, no callback block and no ancestor ban; self-send is rejected (`SELF_MESSAGE_FORBIDDEN`). |
+
+Spawned Worktree Sessions always receive `clutch_worktree_send` explicitly (even if that
+Worktree narrowed or disabled automatic tool injection) plus the Worktree's selected new tools
+(all six by default), and can message the calling Session or peers freely across turns, direct
+human input and restarts. Worktree Sessions are ordinary DSH Sessions rather than native
+subagents: both scoped guidance and the tool descriptions (`clutch_worktree_spawn`,
+`clutch_worktree_send`, `clutch_worktree_sessions`, covering `minimal` personas) instruct agents
+not to call `wait_agent` or `list_agents` or poll for replies, and to end the current turn after
+dispatch or follow-up when no separate independent work remains so queued `next-turn` replies
+wake the next turn automatically. Resumed older Sessions whose native tool history, assistant tool-calls or
+system SDK already reference the seven deprecated legacy tools (`clutch_new_worktree`,
+`clutch_list_worktrees`, `clutch_span_worktree`, `clutch_list_models`, `clutch_list_sessions`,
+`clutch_send_message`, `clutch_report_result`) automatically remain on those legacy tools so
+ongoing conversations continue without disruption.
+
+Legacy tool behavior retained for those older Sessions:
+
+Earlier plugin versions started both tool switches off; they now default to on in the shared
+preference files above. Open **Settings → Worktree → General** to configure **Worktree tools**
+for `/cluworktree` in a Session belonging to a Workspace or an active managed Worktree. Turning
+the general switch off removes the command; deselecting every capability turns the switch off
+automatically.
 
 For automatic injection, open **Dashboard → Settings** for Local/Main or a managed Worktree and select
 capabilities under **Automatically inject Worktree tools**. Local/Main settings apply only to unbound
@@ -315,8 +351,7 @@ Explicit operations still report mismatches and cancellation.
 The Worktree entry in Settings uses the same branch icon as the sidebar.
 Both settings use a card with the main switch at the top. Turning it on reveals tool selections
 and their descriptions below a divider; turning it off collapses them and retains your selection.
-Injection and reporting notes sit directly under the tool-selection explanation.
-The command and automatic-injection settings carry DSH's native **Experimental** badge.
+Injection and collaboration notes sit directly under the tool-selection explanation.
 The settings explain each capability in plain language. Command results use DSH's native command
 presentation and report how many capabilities were added or already available.
 In a new Session, running `/cluworktree` immediately opens the conversation page and shows

@@ -161,7 +161,7 @@ export function createNativeTaskSessionPort(ctx: Context, forge?: ForgeSessionGa
           !entry.reasoning?.efforts.some((effort) => effort.id === model.reasoningEffort))
       ) {
         throw new Error(
-          'Requested model or reasoning effort is unavailable; use clutch_list_models',
+          'Requested model or reasoning effort is unavailable; use clutch_worktree_models',
         );
       }
       const resolved = await native.llm.resolveCallConfig(model, signal);

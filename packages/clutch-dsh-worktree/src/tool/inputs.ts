@@ -6,6 +6,16 @@ export function maxUtf16(schema: z.ZodString, maximum: number) {
     .meta({ maxLength: maximum });
 }
 
+/** Portable integer range validator without nonportable JSON Schema numeric bounds. */
+export function boundedInt(minimum: number, maximum: number) {
+  return z
+    .number()
+    .refine(
+      (value) => Number.isInteger(value) && value >= minimum && value <= maximum,
+      `Must be an integer between ${minimum} and ${maximum}.`,
+    );
+}
+
 export const text = z.string().trim().min(1);
 export const prompt = z
   .string()
@@ -15,6 +25,20 @@ export const model = z
   .object({
     provider: text.describe(
       'Exact provider id from clutch_list_models, not a display name.',
+    ),
+    model: text.describe('Exact model id within that provider.'),
+    reasoningEffort: text
+      .optional()
+      .describe('Supported effort id; omitted/null uses this model’s default.'),
+  })
+  .strict()
+  .describe(
+    'Provider/model override object, never a string; omitted/null inherits the caller’s selection. For inheritance omit the entire object; do not supply empty provider/model fields.',
+  );
+export const worktreeModel = z
+  .object({
+    provider: text.describe(
+      'Exact provider id from clutch_worktree_models, not a display name.',
     ),
     model: text.describe('Exact model id within that provider.'),
     reasoningEffort: text

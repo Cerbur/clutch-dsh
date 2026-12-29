@@ -142,6 +142,8 @@ for (const { providers, uncertain } of [
     return agent;
   };
   const parent = await create('parent', '/project');
+  // Seed legacy tool history so this test continues exercising deprecated reporting compatibility.
+  parent.session.toolHistory = () => ({ tools: [{ name: 'clutch_span_worktree' }], updates: [] });
   const records = [{ workspaceId: 'ws', worktreeId: 'wt', branch: 'qa/native', absolutePath: '/worktree', status: 'active', health: 'ready' }];
   const bindings = [];
   ctx.provide('sessionQuery', { observeSession: async (id) => ({ events: actors.get(id).session.snapshotEvents(), [Symbol.dispose]() {} }) });

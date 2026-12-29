@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { optionalInputGuidance } from './schema.js';
+import { emptyInstructionsGuidance, optionalInputGuidance } from './schema.js';
 
 /** Only plugin-authored failures may replace the default recovery instructions. */
 export class ToolRecoveryError extends Error {
@@ -9,6 +9,18 @@ export class ToolRecoveryError extends Error {
 }
 
 const examples: Record<string, unknown> = {
+  clutch_worktree_create: { name: 'feature/demo' },
+  clutch_worktree_list: {},
+  clutch_worktree_spawn: {
+    worktreeId: 'wt_<id returned by create/list>',
+    prompt: 'Implement the task, verify acceptance criteria, and message back with results.',
+  },
+  clutch_worktree_models: {},
+  clutch_worktree_sessions: { worktreeId: 'wt_<id returned by create/list>' },
+  clutch_worktree_send: {
+    sessionId: 'session-<id returned by spawn/sessions>',
+    prompt: 'Please address the review feedback and re-run the tests.',
+  },
   clutch_new_worktree: { name: 'feature/demo' },
   clutch_list_worktrees: {},
   clutch_span_worktree: {
@@ -28,6 +40,7 @@ const examples: Record<string, unknown> = {
   },
 };
 const delegationRecovery: Record<string, string> = {
+  SELF_MESSAGE_FORBIDDEN: 'Pass another Session id in this Workspace (from clutch_worktree_spawn, clutch_worktree_sessions, or an incoming Agent relay message), never the calling Session itself.',
   REPORT_TASK_CLOSED: 'Finish later user work in this Session. Only an explicit new parent dispatch can reopen reporting; do not bypass closure with another message tool.',
   REPORT_TASK_NOT_STARTED: 'The queued task must enter execution before its result can be reported.',
   REPORT_RETRY_REQUIRED: 'Retry the identical report with its original requestId. Do not alter its outcome, summary or evidence, use a fresh id, or dispatch new work while admission is uncertain.',
@@ -42,6 +55,15 @@ export function recovery(name: string): string {
   return [
     'Use only the documented fields and exact ids returned by discovery/creation; ids are not paths or titles.',
     optionalInputGuidance,
+    name === 'clutch_worktree_create' || name === 'clutch_new_worktree'
+      ? emptyInstructionsGuidance
+      : '',
+    name === 'clutch_worktree_spawn'
+      ? 'Supply an active healthy worktreeId from clutch_worktree_create or clutch_worktree_list plus a nonempty prompt; use clutch_worktree_models only for an explicit model override.'
+      : '',
+    name === 'clutch_worktree_send'
+      ? 'The target must be another Session in the same Workspace with a valid binding/cwd. Repair unavailable or detached relations first.'
+      : '',
     name === 'clutch_span_worktree'
       ? 'Supply exactly one worktreeId or legacy exact branch name, plus a nonempty prompt. List Worktrees to select an active healthy target; list models only for an explicit override.'
       : '',

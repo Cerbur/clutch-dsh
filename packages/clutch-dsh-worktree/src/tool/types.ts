@@ -33,7 +33,7 @@ export interface Options {
     | 'readSessionHead'
     | 'bindSession'
     | 'updateWorktreeInstructions'
-  >;
+  > & Partial<Pick<WorktreeManagerService, 'getWorkspaceGitState'>>;
   dsh: Pick<DshReadAdapter, 'getSession' | 'getWorkspace' | 'listSessions' | 'listWorkspaces'>;
   sessions: WorktreeToolSessionPort;
   samePhysicalPath(left: string, right: string): Promise<boolean>;
@@ -56,6 +56,7 @@ export interface ToolContext {
   options: Options;
   delegation: DelegationControl;
   enableChild?: (sessionId: string, requestId: string, prompt: string, mode: string, exec: Execution) => Promise<void>;
+  prepareSpawnedChild?: (sessionId: string, exec: Execution) => Promise<void>;
   prepareMessage?: (sessionId: string, requestId: string, prompt: string, mode: string, exec: Execution, retry: boolean) => Promise<void>;
   check(exec: Execution): void;
   scope(requested?: string): Promise<string>;
