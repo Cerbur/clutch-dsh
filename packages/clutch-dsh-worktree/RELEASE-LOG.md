@@ -1,5 +1,45 @@
 # @cerbur/clutch-dsh-worktree Release Log
 
+## 0.1.49 — 2026-12-29
+
+### 中文
+
+#### 新增
+
+- 新增六项默认启用的自主协作 Worktree 工具（`clutch_worktree_create`、`clutch_worktree_list`、`clutch_worktree_spawn`、`clutch_worktree_models`、`clutch_worktree_sessions`、`clutch_worktree_send`），支持创建与列出 Worktree、派发 Session、发现模型、查找同 Workspace 的 Session 以及多轮双向消息协作。
+- 新派发的 Worktree 会话默认获得所选工具并始终保留回信能力，可在多轮对话、人工插话与进程重启后同主会话或同伴持续协作。
+- 通用设置与 Dashboard 中的 Worktree 工具开关默认开启并选中全部新能力，旧版已保存配置保持有效并保留显式关闭状态；旧版七个工具标记为弃用，已使用它们的历史会话自动继续使用旧工具。
+
+#### 优化
+
+- Worktree 与 Session 列表支持关键字筛选和数量限制，并可选择包含归档项或分支，默认跳过开销较大的分支枚举，需要时优先返回本地分支，以降低大仓库中的等待时间与上下文占用。
+- 创建 Worktree 默认使用当前已提交的 Worktree HEAD 或 Workspace 根 HEAD（含 detached HEAD），也支持显式本地或已获取远端基线；派发会话时返回分支与绝对路径，并可在创建前校验继承或指定的模型。
+- Agent 工具不再标记为实验性，相关设置与界面说明改为协作导向的文案。
+
+#### 修复
+
+- 修复新旧工具版本识别、子会话探测竞态与默认基线分支读取的边界问题，避免会话切换时误用工具版本或读取到不一致的基线。
+- Worktree 会话的指引与工具说明明确禁止在派发或追发后调用 `wait_agent`、`list_agents` 或轮询，并要求在没有独立工作时结束当前轮次，让排队的下一轮回复自动唤醒后续协作。
+
+### English
+
+#### Added
+
+- Add six default-enabled autonomous Worktree tools (`clutch_worktree_create`, `clutch_worktree_list`, `clutch_worktree_spawn`, `clutch_worktree_models`, `clutch_worktree_sessions`, `clutch_worktree_send`) for creating and listing Worktrees, spawning Sessions, discovering models, finding Sessions in the same Workspace, and bidirectional multi-turn messaging.
+- Newly spawned Worktree Sessions receive the selected tools by default and always keep the ability to reply, so they can keep collaborating with the calling Session or peers across turns, direct human input, and restarts.
+- The Worktree tools switches in General settings and the Dashboard default to on with all new capabilities selected, existing saved preferences remain valid and keep explicit opt-out states, and the seven legacy tools are deprecated while older Sessions that already used them automatically continue with the legacy tools.
+
+#### Improved
+
+- Worktree and Session listings support keyword filtering and result limits, with optional inclusion of archived entries or branches, skip expensive branch enumeration by default, and prefer local branches when requested to reduce wait time and context usage in large repositories.
+- Worktree creation defaults to the calling Session's committed Worktree HEAD or Workspace root HEAD (including detached HEAD) while also accepting an explicit local or fetched remote base, and spawning a Session returns its branch and absolute path after validating an inherited or specified model before creation.
+- Agent tools are no longer marked experimental, and the related settings and interface notes now use collaboration-focused wording.
+
+#### Fixed
+
+- Fix edge cases in legacy-versus-new tool detection, child-session probe races, and default baseline branch reads so Session switches do not select the wrong tool generation or read inconsistent baselines.
+- Worktree Session guidance and tool descriptions now forbid calling `wait_agent`, `list_agents`, or polling after dispatching or following up, and require ending the current turn when no independent work remains so queued next-turn replies automatically wake the next turn of collaboration.
+
 ## 0.1.48 — 2026-12-28
 
 ### 中文
