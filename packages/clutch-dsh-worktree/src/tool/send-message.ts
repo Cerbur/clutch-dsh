@@ -26,11 +26,12 @@ const sendArgs = z
   })
   .strict();
 
+/** @deprecated Retained for existing Sessions; use `clutch_worktree_send` in new Sessions. */
 export function registerSendMessage(context: ToolContext): void {
   const { add, agent, options, check, scope } = context;
   add(
     'clutch_send_message',
-    `Send an Agent follow-up to an existing Session. Returns admitted or prompt-failed with requestId, not task completion or a reply. New isolated tasks need clutch_span_worktree when enabled. ${toolHandoff}`,
+    `Deprecated: use clutch_worktree_send in new Sessions. Send an Agent follow-up to an existing Session. Returns admitted or prompt-failed with requestId, not task completion or a reply. New isolated tasks need clutch_span_worktree when enabled. ${toolHandoff}`,
     sendArgs,
     output.object(
       {

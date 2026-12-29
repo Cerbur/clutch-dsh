@@ -1,12 +1,23 @@
 import { AgentToolRegistry } from '@deepseek-ai/dsh-tools/pipeline';
 import { onSessionBound } from '../host/session-tools.js';
 import { CommandDefinitionId } from '@deepseek-ai/dsh-commands';
-import { WORKTREE_TOOL_IDS, type WorktreeToolId, type WorktreeToolSettingsScope } from '../contract/tool-settings.js';
+import {
+  LEGACY_REPORT_TOOL_ID,
+  WORKTREE_TOOL_IDS,
+  type WorktreeToolId,
+  type WorktreeToolSettingsScope,
+} from '../contract/tool-settings.js';
 import { authorize, available, ToolAuthorizationError } from './context.js';
 import type { Context, Fiber } from '@deepseek-ai/cordis';
 import type { z } from 'zod';
 import type { CallingAgent, Execution, ToolDefinition, Options } from './types.js';
 import { toolWorkspace, createToolContext } from './context.js';
+import { registerWorktreeCreate } from './worktree-create.js';
+import { registerWorktreeList } from './worktree-list.js';
+import { registerWorktreeSpawn } from './worktree-spawn.js';
+import { registerWorktreeModels } from './worktree-models.js';
+import { registerWorktreeSessions } from './worktree-sessions.js';
+import { registerWorktreeSend } from './worktree-send.js';
 import { registerNewWorktree } from './new-worktree.js';
 import { registerListWorktrees } from './list-worktrees.js';
 import { registerSpanWorktree } from './span-worktree.js';
@@ -20,6 +31,13 @@ import { normalizeOptionalNulls, toolParameters } from './schema.js';
 import { DelegationControl } from './delegation.js';
 import { nullableToolParameters } from './wire-schema.js';
 import { isWorktreeProviderError } from '../provider/types.js';
+import {
+  LEGACY_WORKTREE_TOOL_NAME_SET,
+  NEW_WORKTREE_TOOL_NAME_SET,
+  detectSessionToolGeneration,
+  mapSelectionForGeneration,
+} from './session-mode.js';
+
 const authorizationDenied = (error: unknown) => error instanceof ToolAuthorizationError ||
   (isWorktreeProviderError(error) && error.code === 'SESSION_CWD_MISMATCH');
 const jsonProjection = (value: unknown): Record<string, unknown> =>
@@ -27,6 +45,7 @@ const jsonProjection = (value: unknown): Record<string, unknown> =>
 export { createWorktreeToolSessionPort } from './native-session.js';
 export { readToolSession } from './history.js';
 export type { Options } from './types.js';
+
 /** Registrations and reporting destinations are runtime-only and Agent-scoped. */
 export async function registerWorktreeTools(ctx: Context, options: Options): Promise<void> {
   // rc.1 captures the selected root synchronously before prompt assembly.
@@ -36,12 +55,14 @@ export async function registerWorktreeTools(ctx: Context, options: Options): Pro
     fiber: Fiber;
     scope?: WorktreeToolSettingsScope;
     generation: number;
+    legacy?: boolean;
     names: Set<string>;
     explicit: Set<string>;
     resetAutomatic?: () => void;
     pending?: Promise<unknown>;
     add?: (names: readonly string[], parentSessionId?: string, automatic?: boolean) => number;
     parentSessionId?: string;
+    spawnedBy?: string;
     validators: Map<string, z.ZodType>;
   };
   const track = async (state: State, probe: Promise<unknown>) => {
@@ -55,6 +76,26 @@ export async function registerWorktreeTools(ctx: Context, options: Options): Pro
   const enabled = new Map<CallingAgent, State>();
   const delegation = new DelegationControl();
   const lifetime = new AbortController();
+  const resolveLegacyMode = (agent: CallingAgent, state?: State): boolean => {
+    if (state?.legacy !== undefined) return state.legacy;
+    if (state) {
+      if ([...state.names].some((name) => NEW_WORKTREE_TOOL_NAME_SET.has(name))) {
+        state.legacy = false;
+        return false;
+      }
+      if ([...state.names].some((name) => LEGACY_WORKTREE_TOOL_NAME_SET.has(name))) {
+        state.legacy = true;
+        return true;
+      }
+    }
+    const detected = detectSessionToolGeneration(agent);
+    if (detected !== undefined) {
+      const legacy = detected === 'legacy';
+      if (state) state.legacy = legacy;
+      return legacy;
+    }
+    return false;
+  };
   ctx.effect(
     () => async () => {
       lifetime.abort(new Error('Worktree plugin is disposed'));
@@ -102,7 +143,15 @@ export async function registerWorktreeTools(ctx: Context, options: Options): Pro
       delegation.assertAlive(agent);
       return existing.add!(names, parentSessionId);
     }
-    const state = { generation: 0, explicit: new Set<string>(), names: new Set<string>(), validators: new Map<string, z.ZodType>(), parentSessionId } as State;
+    const detected = detectSessionToolGeneration(agent);
+    const state = {
+      generation: 0,
+      ...(detected === undefined ? {} : { legacy: detected === 'legacy' }),
+      explicit: new Set<string>(),
+      names: new Set<string>(),
+      validators: new Map<string, z.ZodType>(),
+      parentSessionId,
+    } as State;
     const fiber = agent.ctx.inject(['tools', 'systemPrompt'], (scoped) => {
       const scopeLifetime = new AbortController();
       scoped.effect(
@@ -163,13 +212,41 @@ export async function registerWorktreeTools(ctx: Context, options: Options): Pro
         delegation.release(agent);
         if (enabled.get(agent) === state) enabled.delete(agent);
       }, 'clutch-dsh-worktree: token cleanup');
+      context.prepareSpawnedChild = async (sessionId, exec) => {
+        check(exec);
+        const child = await options.sessions.resolveAgent(sessionId, exec.signal);
+        await enable(child, exec.signal, [], undefined, true);
+        const childState = enabled.get(child);
+        if (childState) {
+          childState.legacy = false;
+          childState.spawnedBy = agent.session.id;
+          while (childState.pending) await childState.pending;
+        }
+        // Always grant clutch_worktree_send explicitly so a spawned Session can
+        // always communicate back even if this Worktree narrowed or disabled auto-injection.
+        await enable(child, exec.signal, ['clutch_worktree_send']);
+        if (options.settings) {
+          await autoEnable(child, exec.signal);
+        } else {
+          await enable(child, exec.signal, WORKTREE_TOOL_IDS, undefined, true);
+        }
+        check(exec);
+      };
       context.enableChild = async (sessionId, requestId, prompt, mode, exec) => {
         check(exec);
         const child = await options.sessions.resolveAgent(sessionId, exec.signal);
         // Initialize the scope before installing a task-bound reporting handler.
-        await enable(child, exec.signal, []);
+        await enable(child, exec.signal, [], undefined, true);
+        const childState = enabled.get(child);
+        if (childState) {
+          while (childState.pending) await childState.pending;
+          if (childState.legacy !== true) {
+            childState.legacy = true;
+            childState.resetAutomatic?.();
+          }
+        }
         delegation.prepareTask(agent, child, requestId, prompt, mode);
-        await enable(child, exec.signal, ['clutch_report_result'], agent.session.id);
+        await enable(child, exec.signal, [LEGACY_REPORT_TOOL_ID], agent.session.id);
         await autoEnable(child, exec.signal);
         check(exec);
       };
@@ -185,6 +262,12 @@ export async function registerWorktreeTools(ctx: Context, options: Options): Pro
         }
       };
       const registrations: Record<WorktreeToolId, (input: typeof context) => void> = {
+        clutch_worktree_create: registerWorktreeCreate,
+        clutch_worktree_list: registerWorktreeList,
+        clutch_worktree_spawn: registerWorktreeSpawn,
+        clutch_worktree_models: registerWorktreeModels,
+        clutch_worktree_sessions: registerWorktreeSessions,
+        clutch_worktree_send: registerWorktreeSend,
         clutch_new_worktree: registerNewWorktree,
         clutch_list_worktrees: registerListWorktrees,
         clutch_span_worktree: registerSpanWorktree,
@@ -196,8 +279,14 @@ export async function registerWorktreeTools(ctx: Context, options: Options): Pro
         scoped,
         () => state.names,
         () => state.parentSessionId,
+        () => state.spawnedBy,
       );
       state.add = (requested, parent, automatic = false) => {
+        if (requested.some((name) => LEGACY_WORKTREE_TOOL_NAME_SET.has(name))) {
+          state.legacy = true;
+        } else if (requested.some((name) => NEW_WORKTREE_TOOL_NAME_SET.has(name))) {
+          state.legacy = false;
+        }
         // Explicit grants include reporting and may overlap the Local selection.
         if (offers && !automatic) for (const name of requested) state.explicit.add(name);
         const missing = requested.filter((name) => !state.names.has(name));
@@ -207,7 +296,7 @@ export async function registerWorktreeTools(ctx: Context, options: Options): Pro
         try {
           if (parent !== undefined) state.parentSessionId = parent;
           for (const name of stepAdmission ? [] : missing) {
-            if (name === 'clutch_report_result') registerReportResult(context);
+            if (name === LEGACY_REPORT_TOOL_ID) registerReportResult(context);
             else registrations[name as WorktreeToolId](context);
           }
           for (const name of missing) state.names.add(name);
@@ -292,7 +381,9 @@ export async function registerWorktreeTools(ctx: Context, options: Options): Pro
       if (!record || !available(record)) return [];
     }
     const authorized = await authorize(agent.session.id, workspaceId, options, true);
-    return authorized === binding?.worktreeId ? selection.tools : [];
+    if (authorized !== binding?.worktreeId) return [];
+    const legacy = resolveLegacyMode(agent, state);
+    return mapSelectionForGeneration(selection.tools, legacy);
   };
   /** Probe before capture. A binding invalidates any pending Local probe. */
   const autoEnable = async (agent: CallingAgent, signal: AbortSignal): Promise<number> => {
@@ -383,7 +474,7 @@ export async function registerWorktreeTools(ctx: Context, options: Options): Pro
         const parameters = nullableToolParameters(validator);
         // The Host owns retry identity. With no uncertain report attempt, only
         // null can start a report; a real attempt restores the nullable retry id.
-        if (tool.name === 'clutch_report_result' && !delegation.token(agent)?.attempt) {
+        if (tool.name === LEGACY_REPORT_TOOL_ID && !delegation.token(agent)?.attempt) {
           const properties = parameters.properties as Record<string, unknown>;
           properties.requestId = { type: 'null', description: 'No uncertain report attempt exists. Use JSON null; the Host generates the id.' };
         }
@@ -506,9 +597,11 @@ export async function registerWorktreeTools(ctx: Context, options: Options): Pro
             text: 'Enable Worktree tools in Settings → Worktree → General first.',
           };
         await autoEnable(agent, signal);
-        const added = await enable(agent, signal, selection.tools);
+        const legacy = resolveLegacyMode(agent, enabled.get(agent));
+        const resolved = mapSelectionForGeneration(selection.tools, legacy);
+        const added = await enable(agent, signal, resolved);
         const count = [...enabled.get(agent)!.names].filter(
-          (name) => name !== 'clutch_report_result',
+          (name) => name !== LEGACY_REPORT_TOOL_ID,
         ).length;
         return {
           kind: 'success',

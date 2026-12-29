@@ -20,11 +20,12 @@ const newArgs = z
   })
   .strict();
 
+/** @deprecated Retained for existing Sessions; use `clutch_worktree_create` in new Sessions. */
 export function registerNewWorktree(context: ToolContext): void {
   const { add, agent, options, check, scope } = context;
   add(
     'clutch_new_worktree',
-    'Create a managed Worktree and branch; uncommitted files stay behind. Returns worktreeId, path, baseCommit and branch-attached baseBranch. Creates no Session: for create-and-implement requests, follow with clutch_span_worktree when enabled. instructionsSaved:false retains the Worktree; repair its instructions, never recreate it. Never automatically retry uncertain creation.',
+    'Deprecated: use clutch_worktree_create in new Sessions. Create a managed Worktree and branch; uncommitted files stay behind. Returns worktreeId, path, baseCommit and branch-attached baseBranch. Creates no Session: for create-and-implement requests, follow with clutch_span_worktree when enabled. instructionsSaved:false retains the Worktree; repair its instructions, never recreate it. Never automatically retry uncertain creation.',
     newArgs,
     output.object(
       {

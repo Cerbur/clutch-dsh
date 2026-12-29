@@ -3,11 +3,12 @@ import { workspace } from './inputs.js';
 import * as output from './outputs.js';
 import { errorText } from './context.js';
 
+/** @deprecated Retained for existing Sessions; use `clutch_worktree_list` in new Sessions. */
 export function registerListWorktrees(context: ToolContext): void {
   const { add, options, check, scope } = context;
   add(
     'clutch_list_worktrees',
-    'List managed Worktrees and local/fetched remote branches in the calling Workspace. Returns stable ids, paths, lifecycle and health; Git failures retain Worktrees with branchesUnavailable. Read-only; does not fetch. Use to choose a target or base, not to monitor delegated tasks.',
+    'Deprecated: use clutch_worktree_list in new Sessions. List managed Worktrees and local/fetched remote branches in the calling Workspace. Returns stable ids, paths, lifecycle and health; Git failures retain Worktrees with branchesUnavailable. Read-only; does not fetch. Use to choose a target or base, not to monitor delegated tasks.',
     workspace,
     output.object(
       {

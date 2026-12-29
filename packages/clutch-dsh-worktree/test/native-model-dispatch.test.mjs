@@ -130,7 +130,7 @@ async function graph(t, root) {
   await command.handler({ agent: parent, rawInput: '', signal });
   const run = (name, args) => ToolStep.capture(ctx.tools, parent).declarations
     .find((tool) => tool.name === name).execute(args, { agent: parent, signal });
-  const span = (model) => run('clutch_span_worktree', {
+  const span = (model) => run('clutch_worktree_spawn', {
     worktreeId: 'wt', prompt: 'Merge the saved baseline', title: 'Merge task', ...(model ? { model } : {}),
   });
   let sync;
@@ -159,23 +159,23 @@ test('rc.1 model catalog and registered Worktree delegation use the native contr
     const before = f.counts();
     await assert.rejects(f.span(), /model catalog is unavailable/);
     await assert.rejects(f.span(worker), /model catalog is unavailable/);
-    await assert.rejects(f.run('clutch_list_models', {}), /model catalog is unavailable/);
+    await assert.rejects(f.run('clutch_worktree_models', {}), /model catalog is unavailable/);
     await assert.rejects(f.merge('merge-1'), /model catalog is unavailable/);
     assert.deepEqual(f.counts(), before);
   };
   await noCatalog();
   const models = await f.mountModels();
   await t.test('read available models and isolated provider errors through the registered tool', async () => {
-    const catalog = await f.run('clutch_list_models', {});
+    const catalog = await f.run('clutch_worktree_models', {});
     assert.deepEqual(catalog.default, deployment);
     assert.deepEqual(catalog.current, deployment);
     assert.deepEqual(catalog.groups[0].models[1], {
       id: 'worker', name: 'Worker', reasoning: { efforts: [{ id: 'high', name: 'High' }], defaultEffort: 'high' },
     });
-    const offline = await f.run('clutch_list_models', { provider: 'offline' });
+    const offline = await f.run('clutch_worktree_models', { provider: 'offline' });
     assert.deepEqual(offline.groups, []);
     assert.equal(offline.failures[0].message, 'provider disconnected');
-    await assert.rejects(f.run('clutch_list_models', { provider: 'unknown' }), /Unknown model provider/);
+    await assert.rejects(f.run('clutch_worktree_models', { provider: 'unknown' }), /Unknown model provider/);
   });
   await t.test('invalid model, effort and unreachable provider create no Session or delivery', async () => {
     for (const model of [{ ...worker, model: 'unknown' }, { ...worker, provider: 'unknown' },
@@ -211,7 +211,7 @@ test('rc.1 model catalog and registered Worktree delegation use the native contr
     await dispatched(await f.span(), deployment);
     await dispatched(await f.span(worker), worker);
     f.parent.model.select(worker);
-    assert.deepEqual((await f.run('clutch_list_models', {})).current, worker);
+    assert.deepEqual((await f.run('clutch_worktree_models', {})).current, worker);
     await dispatched(await f.span(), worker);
     assert.deepEqual(f.counts(), [4, 4, 3, 3]);
   });

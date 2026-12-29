@@ -22,7 +22,7 @@ const requirePrompt = createRequire(requireTools.resolve('@deepseek-ai/dsh-syste
 const { default: Projections } = await import(pathToFileURL(requirePrompt.resolve('@deepseek-ai/dsh-session-projection')).href);
 const signal = new globalThis.AbortController().signal;
 const general = { kind: 'general' };
-const selection = { enabled: true, tools: ['clutch_list_sessions'] };
+const selection = { enabled: true, tools: ['clutch_worktree_sessions'] };
 
 async function until(read, accept) {
   for (let attempt = 0; attempt < 200; attempt++) {
@@ -42,9 +42,10 @@ for (const fault of ['import', 'pending', 'pending file', 'command', 'enable com
     git('init', '-b', 'main');
     git('-c', 'user.name=Fixture', '-c', 'user.email=t@example.invalid', 'commit', '--allow-empty', '-m', 'initial');
     const settings = new WorktreeToolSettings(home);
-    if (fault !== 'enable command') await settings.update(general, selection, await settings.read(general));
+    if (fault === 'enable command') await settings.update(general, { enabled: false, tools: [] }, await settings.read(general));
+    else await settings.update(general, selection, await settings.read(general));
     const local = { kind: 'local', workspaceId: 'ws' };
-    await settings.update(local, { enabled: true, tools: ['clutch_list_worktrees'] }, await settings.read(local));
+    await settings.update(local, { enabled: true, tools: ['clutch_worktree_list'] }, await settings.read(local));
 
     const ctx = new Context();
     t.after(() => ctx.fiber.dispose());
@@ -105,7 +106,7 @@ for (const fault of ['import', 'pending', 'pending file', 'command', 'enable com
       registrations++;
       const dispose = register.call(this, definition);
       if (inject && fault.includes('command')) {
-        assert.equal(registered(), 7, 'existing Agent already owns conditional tools');
+        assert.equal(registered(), 13, 'existing Agent already owns conditional tools');
         throw new Error('injected after command insertion');
       }
       return dispose;
@@ -153,20 +154,20 @@ for (const fault of ['import', 'pending', 'pending file', 'command', 'enable com
       const status = (await service.getToolRuntime()).value;
       assert.equal(status.runtime, 'ready', status.loadError);
       assert.deepEqual(ctx.tools.getAll(denied), []);
-      assert.deepEqual(await modelNames(), ['clutch_list_worktrees']);
+      assert.deepEqual(await modelNames(), ['clutch_worktree_list']);
       await assert.rejects(find().handler({ agent: denied, rawInput: '', signal }), /cwd does not match/);
       assert.deepEqual(ctx.tools.getAll(denied), []);
       assert.match((await find().handler({ agent, rawInput: '', signal })).text, /1 added/);
-      assert.deepEqual(await modelNames(), ['clutch_list_sessions', 'clutch_list_worktrees']);
+      assert.deepEqual(await modelNames(), ['clutch_worktree_list', 'clutch_worktree_sessions']);
       await owner.dispose();
       return;
     }
     if (fault === 'agent/created') {
-      assert.deepEqual(await modelNames(), ['clutch_list_worktrees']);
+      assert.deepEqual(await modelNames(), ['clutch_worktree_list']);
       await until(read, (value) => value.runtime === 'ready');
       const fresh = { session: { id: 'fresh' } };
       fresh.ctx = createScope(ctx, fresh).ctx;
-      const foreignName = 'clutch_list_sessions';
+      const foreignName = 'clutch_worktree_sessions';
       await fresh.ctx.inject(['tools'], (scope) => {
         scope.tools.register({
           name: foreignName, description: 'Already owned by another plugin',
@@ -220,7 +221,7 @@ for (const fault of ['import', 'pending', 'pending file', 'command', 'enable com
     retiring.ctx = createScope(ctx, retiring).ctx;
     closing = retiring;
     const reloaded = await mount();
-    assert.deepEqual(await modelNames(), ['clutch_list_worktrees'], 'first native admission immediately after Host mount');
+    assert.deepEqual(await modelNames(), ['clutch_worktree_list'], 'first native admission immediately after Host mount');
     await closed;
     assert.equal(ctx.tools.getAll(retiring).length, 0, 'a retired Agent keeps no registrations');
     service = ctx.get('worktreeManager');
@@ -231,12 +232,12 @@ for (const fault of ['import', 'pending', 'pending file', 'command', 'enable com
     assert.equal(registrations, attempts + 1);
     assert.equal(subscriptions, 1);
     assert.equal(eventCount(), originalListeners + 1);
-    assert.equal(registered(), 7);
-    assert.deepEqual(await modelNames(), ['clutch_list_worktrees']);
+    assert.equal(registered(), 13);
+    assert.deepEqual(await modelNames(), ['clutch_worktree_list']);
     const run = () => find().handler({ agent, rawInput: '', signal });
     assert.match((await run()).text, /1 added/);
     assert.match((await run()).text, /already enabled/);
-    assert.deepEqual(await modelNames(), ['clutch_list_sessions', 'clutch_list_worktrees']);
+    assert.deepEqual(await modelNames(), ['clutch_worktree_list', 'clutch_worktree_sessions']);
     await reloaded.dispose();
     assert.deepEqual(await modelNames(), []);
     assert.equal(subscriptions, 0);

@@ -30,11 +30,12 @@ const reportArgs = z
   })
   .strict();
 
+/** @deprecated Retained for existing delegated Sessions; use `clutch_worktree_send` in new Sessions. */
 export function registerReportResult(context: ToolContext): () => void {
   const { add, agent, options, check, scope, delegation } = context;
   return add(
     'clutch_report_result',
-    'Push one delegated-task result as an Agent relay with Host-fixed recipient and sender. Returns admission, not a reply or proof of success; include verification evidence. Successful admission consumes the in-memory task token; tokenless calls fail even while visible. Later human work cannot report to the former parent; only explicit new parent dispatch grants another token.',
+    'Deprecated: use clutch_worktree_send in new Sessions. Push one delegated-task result as an Agent relay with Host-fixed recipient and sender. Returns admission, not a reply or proof of success; include verification evidence. Successful admission consumes the in-memory task token; tokenless calls fail even while visible. Later human work cannot report to the former parent; only explicit new parent dispatch grants another token.',
     reportArgs,
     output.object(
       {
