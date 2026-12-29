@@ -1030,6 +1030,20 @@ nothing. Registration failures still retire the optional module. Explicit operat
 legacy assembly propagate the denial unchanged. Detached/ambiguous preliminary candidates continue
 to be skipped as before. Recovery never creates report tokens or expands a failed selection.
 
+### Autonomous Worktree toolset v2 and legacy Session routing (2026-12-29)
+
+Six new Agent tools (`clutch_worktree_create`, `clutch_worktree_list`, `clutch_worktree_spawn`,
+`clutch_worktree_models`, `clutch_worktree_sessions`, `clutch_worktree_send`) are now the
+default tool generation for new Sessions, while the seven earlier tools (`clutch_new_worktree`,
+`clutch_list_worktrees`, `clutch_span_worktree`, `clutch_list_models`, `clutch_list_sessions`,
+`clutch_send_message`, `clutch_report_result`) remain registered conditionally and marked
+`@deprecated` for older Sessions.
+
+- **Default-enabled preferences**: `WorktreeToolSettings` now returns `{ enabled: true, tools: WORKTREE_TOOL_IDS }` when a scope file is absent (`ENOENT`), and normalizes stored legacy v1 tool IDs to the canonical new IDs while preserving explicit opt-out (`enabled: false`).
+- **Session-generation isolation**: `src/tool/session-mode.ts` detects whether a resumed Session already has legacy tools in its native `toolHistory()`, `requestHeader().tools`, assistant `tool-call` blocks, or system SDK/guidance text (never inspecting user messages). Older Sessions stay on the legacy tools and `DelegationControl` semantics; brand-new Sessions and children spawned by `clutch_worktree_spawn` use only the six new tools.
+- **Unrestricted multi-turn collaboration on v2**: `clutch_worktree_spawn` and `clutch_worktree_send` bypass `DelegationControl`'s one-shot `ReportToken`, `DELEGATION_CALLBACK_BLOCKED`, ancestor-message rejection, and 512-entry delivery/retry locks. Newly spawned Sessions always receive an explicit `clutch_worktree_send` grant (preserved across `onSessionBound` refreshes even if the Worktree disabled or narrowed automatic preferences) plus the Worktree's enabled new tools (all six by default) and an informational `spawnedBy` hint in guidance, and can collaborate bidirectionally across turns, human messages, and restarts over native `agent-message`/`relay` (preserving `clutch-worktree-relay:<sha256>` ids for the browser Agent steer strip). Hard boundaries remain unchanged: Workspace isolation, physical cwd/binding authorization, self-send rejection (`SELF_MESSAGE_FORBIDDEN`), pre-creation model validation, partial-failure identity preservation, and `TOOL-SCHEMA-STANDARD.md` compliance.
+- **Bounded discovery on v2**: `clutch_worktree_list` defaults to active Worktrees only with `includeBranches: false` (skipping `git for-each-ref` unless requested) and enforces `query`/`limit` (1..200, local-first branch sorting) to prevent large-repo timeouts and context bloat. `clutch_worktree_sessions` reads bindings, Worktrees and Workspace root once outside the candidate loop (eliminating N+1 Git scans), snapshots in bounded batches of 4, and caps output via `query`/`limit` (1..100). Both omit redundant `workspaceId` inputs, and compact async/loop contracts stay embedded in `clutch_worktree_spawn`/`clutch_worktree_send` descriptions for `complete: true` minimal personas.
+
 ### Task-scoped reporting and callback control (2026-10-10)
 
 `src/tool/delegation.ts` owns a runtime-only registry of Agent routes, ancestry, dispatch identities

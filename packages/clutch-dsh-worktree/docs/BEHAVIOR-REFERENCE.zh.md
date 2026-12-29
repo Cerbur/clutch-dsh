@@ -227,6 +227,31 @@ Git-root Session 保留原有预览范围。
 
 使用 Node 默认的同步 ESM 支持时，已有 Agent 在插件启用后的首轮对话即可使用已选工具。采用异步模块加载时，工具在注册完成后可用。重载期间关闭 Session 会释放该 Agent 的工具，其他活跃 Agent 的工具仍可用。
 
+打开 **设置 → Worktree → 通用**可调整 **Worktree 工具**（控制 `/cluworktree`），或打开 Local/Main
+及受管 Worktree 的 **Dashboard → 设置**调整**自动注入 Worktree 工具**。未保存过配置文件时，两处
+开关现在均**默认开启**并选中全部六项新版能力；手动关闭开关或取消全部能力会关闭对应作用域后续
+会话的自动注入（关闭通用开关同时移除 `/cluworktree`）。既有保存过旧工具 ID 的配置文件保持兼容，
+并保留显式的关闭状态。
+
+新建会话默认使用六项新版自主协作工具：
+
+| 工具 | 参数 | 行为 |
+| --- | --- | --- |
+| `clutch_worktree_create` | `name`、可选 `baseBranch`、`instructions` | 从调用 Session 的已提交 Worktree HEAD（或 Workspace 根 HEAD，含 detached HEAD）或显式本地/已获取远端基线创建受管 Worktree 与分支。 |
+| `clutch_worktree_list` | 可选 `includeBranches`、`includeArchived`、`query`、`limit` | 列出当前 Workspace 的活跃受管 Worktree（默认跳过分支枚举，避免大仓库耗时与上下文爆炸；按需开启 `includeBranches: true` 时优先返回本地分支并受 `query` / `limit` 截断，默认 `limit` 50、上限 200，不自动 fetch）。 |
+| `clutch_worktree_spawn` | `worktreeId`、`prompt`、可选 `model`、`title` | 在健康 active Worktree 中创建并绑定原生 Session、校验并配置模型、按该 Worktree 配置准备新版工具，并以 Agent relay 投递初始任务，同时返回 `branch`、`absolutePath` 与 `sessionId`。 |
+| `clutch_worktree_models` | 可选 `provider` | 列出原生 provider/model、推理强度与 provider 故障，同时返回当前与部署默认模型。 |
+| `clutch_worktree_sessions` | 可选 `worktreeId`、`query`、`limit` | 单次读取绑定与 Worktree 数据（避免 N+1 Git 重跑）并以有限并发批次查询快照，返回有界 Session 列表（默认 `limit` 30、上限 100）、`callerSessionId`、对应 `branch`、`total` 与 `truncated`。 |
+| `clutch_worktree_send` | `sessionId`、`prompt`、可选 `mode` | 向同 Workspace 内任意其他已授权 Session 发送 Agent relay（默认 `queue`，可选 `steer`）；无一次性次数限制、无回调封禁、允许父子双向多轮协作，仅拒绝发给自己（`SELF_MESSAGE_FORBIDDEN`）。 |
+
+新派发的 Worktree 会话始终会显式获得 `clutch_worktree_send`（即使该 Worktree 裁剪或关闭了自动注入，也不会丢失回信能力），同时按该 Worktree 配置获得其余新版工具（默认全选），可跨多轮回复、
+人类插话与进程重启自由双向沟通。若历史会话的原生工具历史、assistant tool-call 或系统 SDK
+中已使用七个已遗弃的旧工具（`clutch_new_worktree`、`clutch_list_worktrees`、`clutch_span_worktree`、
+`clutch_list_models`、`clutch_list_sessions`、`clutch_send_message`、`clutch_report_result`），
+插件会自动继续为该历史会话保留旧工具及原有行为，避免中断旧会话。
+
+以下为旧版工具在历史会话中保留的原有说明：
+
 打开 **设置 → Worktree → 通用**，开启 **Worktree 工具**并选择需要的能力。两处工具开关默认关闭。
 在属于 Workspace 或已绑定受管 Worktree 的 Session 中执行 `/cluworktree`，即可启用所选能力。
 关闭通用开关后不再提供该指令；取消全部能力时会自动关闭总开关。
