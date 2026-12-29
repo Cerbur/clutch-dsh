@@ -56,11 +56,11 @@ export async function defaultBase(
     !(await options.samePhysicalPath(session.cwd, root.rootPath))
   )
     throw new Error('Calling Session is not in the Workspace root; specify baseBranch explicitly');
-  const current = (await options.manager.listBranches({ workspaceId })).find(
-    (branch) => branch.isCurrent,
-  );
+  const branch = options.manager.getWorkspaceGitState
+    ? (await options.manager.getWorkspaceGitState({ workspaceId })).currentBranch ?? undefined
+    : (await options.manager.listBranches({ workspaceId })).find((item) => item.isCurrent)?.name;
   return {
-    branch: current?.name,
+    branch,
     commit: await options.manager.readSessionHead({ workspaceId, sessionId }),
   };
 }

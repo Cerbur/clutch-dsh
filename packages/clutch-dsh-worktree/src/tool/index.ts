@@ -218,9 +218,19 @@ export async function registerWorktreeTools(ctx: Context, options: Options): Pro
         await enable(child, exec.signal, [], undefined, true);
         const childState = enabled.get(child);
         if (childState) {
+          childState.generation++;
+          const switched = childState.legacy !== false;
           childState.legacy = false;
           childState.spawnedBy = agent.session.id;
+          if (switched || childState.scope?.kind !== 'worktree') {
+            childState.scope = undefined;
+            childState.resetAutomatic?.();
+          }
           while (childState.pending) await childState.pending;
+          if (switched || childState.scope?.kind !== 'worktree') {
+            childState.scope = undefined;
+            childState.resetAutomatic?.();
+          }
         }
         // Always grant clutch_worktree_send explicitly so a spawned Session can
         // always communicate back even if this Worktree narrowed or disabled auto-injection.
@@ -239,9 +249,16 @@ export async function registerWorktreeTools(ctx: Context, options: Options): Pro
         await enable(child, exec.signal, [], undefined, true);
         const childState = enabled.get(child);
         if (childState) {
+          childState.generation++;
+          const switched = childState.legacy !== true;
+          childState.legacy = true;
+          if (switched || childState.scope?.kind !== 'worktree') {
+            childState.scope = undefined;
+            childState.resetAutomatic?.();
+          }
           while (childState.pending) await childState.pending;
-          if (childState.legacy !== true) {
-            childState.legacy = true;
+          if (switched || childState.scope?.kind !== 'worktree') {
+            childState.scope = undefined;
             childState.resetAutomatic?.();
           }
         }
@@ -282,14 +299,23 @@ export async function registerWorktreeTools(ctx: Context, options: Options): Pro
         () => state.spawnedBy,
       );
       state.add = (requested, parent, automatic = false) => {
-        if (requested.some((name) => LEGACY_WORKTREE_TOOL_NAME_SET.has(name))) {
-          state.legacy = true;
-        } else if (requested.some((name) => NEW_WORKTREE_TOOL_NAME_SET.has(name))) {
-          state.legacy = false;
+        const filtered = state.legacy === undefined
+          ? requested
+          : requested.filter((name) =>
+              state.legacy
+                ? LEGACY_WORKTREE_TOOL_NAME_SET.has(name)
+                : NEW_WORKTREE_TOOL_NAME_SET.has(name),
+            );
+        if (state.legacy === undefined) {
+          if (filtered.some((name) => LEGACY_WORKTREE_TOOL_NAME_SET.has(name))) {
+            state.legacy = true;
+          } else if (filtered.some((name) => NEW_WORKTREE_TOOL_NAME_SET.has(name))) {
+            state.legacy = false;
+          }
         }
         // Explicit grants include reporting and may overlap the Local selection.
-        if (offers && !automatic) for (const name of requested) state.explicit.add(name);
-        const missing = requested.filter((name) => !state.names.has(name));
+        if (offers && !automatic) for (const name of filtered) state.explicit.add(name);
+        const missing = filtered.filter((name) => !state.names.has(name));
         if (!missing.length) return 0;
         transaction = [];
         const previousParent = state.parentSessionId;
@@ -540,7 +566,8 @@ export async function registerWorktreeTools(ctx: Context, options: Options): Pro
     const prepareAgent = async (agent: CallingAgent, signal = lifetime.signal) => {
       try {
         await enable(agent, signal, [], undefined, true);
-        await probeAgent(agent, signal);
+        const state = enabled.get(agent);
+        if (state) await track(state, probeAgent(agent, signal));
       } catch (error) {
         if (lifetime.signal.aborted || options.isDisposed() || delegation.isDisposed(agent)) return;
         signal.throwIfAborted();

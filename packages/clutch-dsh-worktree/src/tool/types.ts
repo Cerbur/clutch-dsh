@@ -33,7 +33,7 @@ export interface Options {
     | 'readSessionHead'
     | 'bindSession'
     | 'updateWorktreeInstructions'
-  >;
+  > & Partial<Pick<WorktreeManagerService, 'getWorkspaceGitState'>>;
   dsh: Pick<DshReadAdapter, 'getSession' | 'getWorkspace' | 'listSessions' | 'listWorkspaces'>;
   sessions: WorktreeToolSessionPort;
   samePhysicalPath(left: string, right: string): Promise<boolean>;

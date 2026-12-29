@@ -1,4 +1,4 @@
-import { Switch, Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Switch, Button } from '@deepseek-ai/dsh-client-ui-primitives';
 import { useEffect, useRef, useState } from 'react';
 import {
   WORKTREE_TOOL_IDS,
@@ -172,7 +172,6 @@ export function ToolSettings({
         <div>
           <div className={styles.toolTitle}>
             <h3>{title}</h3>
-            <Tag tone="info">{t('tools.experimental')}</Tag>
           </div>
           <p>{t(local ? 'tools.localAutoHint' : auto ? 'tools.autoHint' : 'tools.commandHint')}</p>
         </div>

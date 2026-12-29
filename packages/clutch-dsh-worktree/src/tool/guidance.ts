@@ -24,6 +24,7 @@ function buildNewWorktreeGuidance(
     `For Worktree management and Session collaboration in this Workspace, prefer these enabled plugin tools: ${active.join(', ')}. Use their managed Worktree identities, bindings and Agent relay channel instead of competing Worktree/Session tools or raw shell git worktree commands unless the user explicitly asks otherwise. Only call tools present in your current catalog.`,
   ];
   if (selected.has('clutch_worktree_spawn')) {
+    const canSend = selected.has('clutch_worktree_send');
     lines.push(
       'Proactively use Worktrees and spawned Sessions when isolating features, running independent or parallel work, delegating implementation/fixes/reviews, or collaborating across branches—the user does not need to name a tool. Keep small tightly coupled edits in the current Session unless isolation or delegation helps.',
     );
@@ -32,15 +33,25 @@ function buildNewWorktreeGuidance(
         ? 'For isolated coding tasks, create a Worktree with clutch_worktree_create, then start a Session inside it with clutch_worktree_spawn using the returned worktreeId and a self-contained prompt (goal, context, acceptance criteria, verification commands, and what to send back). Creating a Worktree does not start execution; delegate edits, dependency setup, builds and tests to the spawned Session.'
         : 'Start work in an existing active healthy Worktree with clutch_worktree_spawn using its worktreeId and a self-contained prompt (goal, context, acceptance criteria and checks).',
     );
-    lines.push(worktreeModelGuidance);
     lines.push(
-      'clutch_worktree_spawn and clutch_worktree_send are asynchronous admission: after dispatching work, wait for the collaborating Session to message back (or continue separate independent work you own) instead of spinning in sleep or polling loops.',
+      selected.has('clutch_worktree_models')
+        ? worktreeModelGuidance
+        : 'Before spawning a Session, honor the human\'s model or reasoning requirements. With no such requirement, omit model to inherit the caller\'s effective provider, model and reasoning effort. Model discovery is not enabled in this Session; ask the human for exact provider/model ids if an explicit override is unknown, and never invent model ids.',
     );
     lines.push(
-      'Autonomous multi-turn loop: when another Session messages you back, actively evaluate its outcome and keep driving the task to completion without waiting for unnecessary human intervention. If tests fail, requirements are incomplete, or review/follow-up work is needed, immediately send concrete follow-up instructions with clutch_worktree_send (or spawn additional Worktree Sessions) and keep iterating until everything is verified and complete. Pause for the human only when genuine product decisions, external/destructive actions or explicit approvals are required; once finished, present a clear summary to the human.',
+      canSend
+        ? 'clutch_worktree_spawn and clutch_worktree_send are asynchronous admission: after dispatching work, wait for the collaborating Session to message back (or continue separate independent work you own) instead of spinning in sleep or polling loops.'
+        : 'clutch_worktree_spawn is asynchronous admission: after dispatching work, wait for the collaborating Session to message back (or continue separate independent work you own) instead of spinning in sleep or polling loops.',
     );
     lines.push(
-      'On partial creation or spawn failure, preserve returned worktreeId/sessionId values and repair or message that Session instead of blindly spawning duplicates.',
+      canSend
+        ? 'Autonomous multi-turn loop: when another Session messages you back, actively evaluate its outcome and keep driving the task to completion without waiting for unnecessary human intervention. If tests fail, requirements are incomplete, or review/follow-up work is needed, immediately send concrete follow-up instructions with clutch_worktree_send (or spawn additional Worktree Sessions) and keep iterating until everything is verified and complete. Pause for the human only when genuine product decisions, external/destructive actions or explicit approvals are required; once finished, present a clear summary to the human.'
+        : 'Autonomous multi-turn loop: when another Session messages you back, actively evaluate its outcome and keep driving the task to completion without waiting for unnecessary human intervention. Spawn additional Worktree Sessions if further isolated work is needed, or report remaining follow-ups to the human (messaging existing Sessions is not enabled in this Session). Pause for the human only when genuine product decisions, external/destructive actions or explicit approvals are required; once finished, present a clear summary to the human.',
+    );
+    lines.push(
+      canSend
+        ? 'On partial creation or spawn failure, preserve returned worktreeId/sessionId values and repair or message that Session with clutch_worktree_send instead of blindly spawning duplicates.'
+        : 'On partial creation or spawn failure, preserve returned worktreeId/sessionId values and repair that Session instead of blindly spawning duplicates.',
     );
   } else if (selected.has('clutch_worktree_create')) {
     lines.push(

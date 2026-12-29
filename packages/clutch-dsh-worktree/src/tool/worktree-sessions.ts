@@ -121,11 +121,11 @@ export function registerWorktreeSessions(context: ToolContext): void {
       }
       const candidates = allSessions.filter((session) => {
         const sessionBindings = bindingsBySession.get(session.sessionId) ?? [];
-        const binding = sessionBindings[0];
         return (
           (session.workspaceId === workspaceId || sessionBindings.length > 0) &&
           (session.workspaceId === undefined || session.workspaceId === workspaceId) &&
-          (args.worktreeId === undefined || binding?.worktreeId === args.worktreeId)
+          (args.worktreeId === undefined ||
+            sessionBindings.some((item) => item.worktreeId === args.worktreeId))
         );
       });
       // Preserve live-first ordering from DSH while prioritizing the calling Session.
@@ -137,7 +137,11 @@ export function registerWorktreeSessions(context: ToolContext): void {
       const inspect = async (session: DshSessionSummary) => {
         check(exec);
         const sessionBindings = bindingsBySession.get(session.sessionId) ?? [];
-        const binding = sessionBindings[0];
+        const binding =
+          (args.worktreeId === undefined
+            ? undefined
+            : sessionBindings.find((item) => item.worktreeId === args.worktreeId)) ??
+          sessionBindings[0];
         const fallbackRecord = binding ? worktreesById.get(binding.worktreeId) : undefined;
         try {
           const record = await authorizeCandidate(

@@ -308,10 +308,11 @@ ongoing conversations continue without disruption.
 
 Legacy tool behavior retained for those older Sessions:
 
-Open **Settings → Worktree → General** and turn on **Worktree tools**, then select the
-capabilities you want. Both tool switches start off. Run `/cluworktree` in a Session belonging to a
-Workspace or an active managed Worktree to enable your selected capabilities. Turning the general
-switch off removes the command; deselecting every capability turns the switch off automatically.
+Earlier plugin versions started both tool switches off; they now default to on in the shared
+preference files above. Open **Settings → Worktree → General** to configure **Worktree tools**
+for `/cluworktree` in a Session belonging to a Workspace or an active managed Worktree. Turning
+the general switch off removes the command; deselecting every capability turns the switch off
+automatically.
 
 For automatic injection, open **Dashboard → Settings** for Local/Main or a managed Worktree and select
 capabilities under **Automatically inject Worktree tools**. Local/Main settings apply only to unbound
@@ -345,8 +346,7 @@ Explicit operations still report mismatches and cancellation.
 The Worktree entry in Settings uses the same branch icon as the sidebar.
 Both settings use a card with the main switch at the top. Turning it on reveals tool selections
 and their descriptions below a divider; turning it off collapses them and retains your selection.
-Injection and reporting notes sit directly under the tool-selection explanation.
-The command and automatic-injection settings carry DSH's native **Experimental** badge.
+Injection and collaboration notes sit directly under the tool-selection explanation.
 The settings explain each capability in plain language. Command results use DSH's native command
 presentation and report how many capabilities were added or already available.
 In a new Session, running `/cluworktree` immediately opens the conversation page and shows

@@ -483,7 +483,7 @@ marks the seven previous tools deprecated for backward compatibility with older 
 
 | New tool (default) | Replaces (deprecated) | Notes |
 | --- | --- | --- |
-| `clutch_worktree_create` | `clutch_new_worktree` | Creates a managed Worktree and branch from captured HEAD or explicit base, with optional shared instructions. |
+| `clutch_worktree_create` | `clutch_new_worktree` | Creates a managed Worktree and branch from captured HEAD (using lightweight `getWorkspaceGitState` on Local/Main instead of full branch enumeration) or explicit base, with optional shared instructions. |
 | `clutch_worktree_list` | `clutch_list_worktrees` | Fast bounded Worktree discovery for the calling Workspace (`includeArchived` default `false`, `includeBranches` default `false` to skip heavy `git for-each-ref` scans unless requested, plus `query` and `limit` 1..200 with local-first branch ordering). |
 | `clutch_worktree_spawn` | `clutch_span_worktree` | Creates, binds and starts a native Session in an active healthy Worktree via `worktreeId`, returning `branch` and `absolutePath` alongside `sessionId`, inheriting or overriding the validated model, always explicitly granting `clutch_worktree_send` plus the Worktree's enabled new tools on the child without one-shot report tokens or callback locks. |
 | `clutch_worktree_models` | `clutch_list_models` | Read-only model/reasoning discovery. |

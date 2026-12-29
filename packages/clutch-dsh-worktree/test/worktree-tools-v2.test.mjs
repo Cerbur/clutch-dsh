@@ -10,6 +10,8 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt';
 import { PtcToolRegistry, renderToolsSdk } from '@deepseek-ai/dsh-tool-registry-ptc';
 import Tools, { projectToolSchema } from '@deepseek-ai/dsh-tools';
 import { NativeToolRegistry, ToolStep } from '@deepseek-ai/dsh-tools/pipeline';
+import { discoverToolDeclarations } from './helpers/tool-contract.mjs';
+import { detectSessionToolGeneration } from '../lib/tool/session-mode.js';
 import { registerWorktreeTools } from '../lib/tool/index.js';
 import { agentRelayMessage, relayMessageId } from '../lib/tool/agent-relay.js';
 import { WorktreeToolSettings } from '../lib/host/tool-settings.js';
@@ -99,11 +101,13 @@ async function v2Fixture(t, overrides = {}) {
     listWorktrees: async () => records,
     readSessionHead: async () => 'a'.repeat(40),
     async createWorktreeAtCommit(input) {
-      return this.createWorktree({
+      const record = await this.createWorktree({
         workspaceId: input.workspaceId,
         branch: input.baseBranch ?? `${input.baseCommit}^{commit}`,
         newBranch: input.newBranch,
       });
+      if (input.baseBranch === undefined) delete record.baseBranch;
+      return record;
     },
     async createWorktree(input) {
       calls.push(['create-worktree', input]);
@@ -475,18 +479,71 @@ test('old Sessions retain deprecated legacy tools while brand-new Sessions menti
     assert.match(tool.description, /^Deprecated:/, `${tool.name} must announce deprecation`);
   }
 
-  // 2. Resumed Session with legacy PTC SDK declaration in system prompt gets legacy tools.
-  f.headers.set('old-ptc', { sessionId: 'old-ptc', workspaceId: 'ws', cwd: '/project' });
-  const oldPtc = await f.createLiveAgent('old-ptc', {
+  // 2. Resumed Session with REAL DSH PTC SDK (both pre-upgrade minimal persona and post-upgrade
+  //    Deprecated: JSDoc comments) stays on legacy tools, never misclassified as new.
+  const allDeclarations = await discoverToolDeclarations();
+  const legacyDeclarations = allDeclarations.filter((tool) => !tool.name.startsWith('clutch_worktree_'));
+  const reportOnlyDecl = legacyDeclarations.filter((tool) => tool.name === 'clutch_report_result');
+  const preUpgradeMinimalReportSdk = renderToolsSdk(
+    reportOnlyDecl.map((tool) => ({
+      ...tool,
+      description: tool.description.replace(/^Deprecated:[^.]+\.\s*/, ''),
+    })),
+  );
+  const postUpgradeDeprecatedSdk = renderToolsSdk(legacyDeclarations);
+  assert.match(postUpgradeDeprecatedSdk, /Deprecated: use clutch_worktree_spawn in new Sessions/);
+
+  f.headers.set('old-ptc-minimal', { sessionId: 'old-ptc-minimal', workspaceId: 'ws', cwd: '/project' });
+  const oldPtcMinimal = await f.createLiveAgent('old-ptc-minimal', {
+    deriveMessages: () => [
+      { role: 'system', content: [{ type: 'text', text: preUpgradeMinimalReportSdk }] },
+    ],
+  });
+  assert.equal(detectSessionToolGeneration(oldPtcMinimal), 'legacy');
+  assert.deepEqual(
+    f.ctx.tools.schemas(oldPtcMinimal).map((tool) => tool.name).sort(),
+    [...LEGACY_WORKTREE_TOOL_IDS].sort(),
+  );
+
+  f.headers.set('old-ptc-second-resume', { sessionId: 'old-ptc-second-resume', workspaceId: 'ws', cwd: '/project' });
+  const oldPtcSecondResume = await f.createLiveAgent('old-ptc-second-resume', {
+    deriveMessages: () => [
+      { role: 'system', content: [{ type: 'text', text: postUpgradeDeprecatedSdk }] },
+    ],
+  });
+  assert.equal(detectSessionToolGeneration(oldPtcSecondResume), 'legacy');
+  assert.deepEqual(
+    f.ctx.tools.schemas(oldPtcSecondResume).map((tool) => tool.name).sort(),
+    [...LEGACY_WORKTREE_TOOL_IDS].sort(),
+  );
+
+  // 2b. Older PTC ToolArgsMap property syntax also detects as legacy.
+  assert.equal(
+    detectSessionToolGeneration({
+      session: {
+        id: 'old-args-map',
+        deriveMessages: () => [
+          { role: 'system', content: [{ type: 'text', text: 'interface ToolArgsMap {\n  clutch_report_result: { status: string };\n}' }] },
+        ],
+      },
+    }),
+    'legacy',
+  );
+
+  // 2c. Structured native toolHistory takes precedence over system docs mentioning clutch_worktree_*.
+  f.headers.set('old-native-with-docs', { sessionId: 'old-native-with-docs', workspaceId: 'ws', cwd: '/project' });
+  const oldNativeWithDocs = await f.createLiveAgent('old-native-with-docs', {
+    toolHistory: () => ({ tools: [{ name: 'clutch_span_worktree' }], updates: [] }),
     deriveMessages: () => [
       {
         role: 'system',
-        content: [{ type: 'text', text: 'declare function clutch_send_message(args: unknown): Promise<unknown>;' }],
+        content: [{ type: 'text', text: 'Project AGENTS.md notes: clutch_worktree_create replaces clutch_new_worktree.' }],
       },
     ],
   });
+  assert.equal(detectSessionToolGeneration(oldNativeWithDocs), 'legacy');
   assert.deepEqual(
-    f.ctx.tools.schemas(oldPtc).map((tool) => tool.name).sort(),
+    f.ctx.tools.schemas(oldNativeWithDocs).map((tool) => tool.name).sort(),
     [...LEGACY_WORKTREE_TOOL_IDS].sort(),
   );
 
@@ -874,6 +931,28 @@ test('clutch_worktree_sessions avoids N+1 Worktree/binding reads and bounds snap
   const badCwdSearch = await f.run('clutch_worktree_sessions', { query: 's_bad_cwd' });
   assert.equal(badCwdSearch.sessions[0].status, 'unavailable');
   assert.match(badCwdSearch.sessions[0].diagnostic, /cwd does not match/);
+
+  // Ambiguous multi-binding Session filtered by its second binding's worktreeId must surface as unavailable.
+  baseRecords.push({
+    workspaceId: 'ws',
+    worktreeId: 'wt_second',
+    branch: 'feat/second',
+    absolutePath: '/worktrees/wt_second',
+    status: 'active',
+    health: 'ready',
+    baseBranch: 'main',
+    baseCommit: 'a'.repeat(40),
+  });
+  f.headers.set('s_ambiguous', { sessionId: 's_ambiguous', workspaceId: 'ws', cwd: '/worktrees/wt_second' });
+  baseBindings.push(
+    { workspaceId: 'ws', worktreeId: 'wt_bulk', sessionId: 's_ambiguous', status: 'active' },
+    { workspaceId: 'ws', worktreeId: 'wt_second', sessionId: 's_ambiguous', status: 'active' },
+  );
+  const ambiguousFiltered = await f.run('clutch_worktree_sessions', { worktreeId: 'wt_second' });
+  const ambiguousEntry = ambiguousFiltered.sessions.find((s) => s.sessionId === 's_ambiguous');
+  assert.ok(ambiguousEntry, 'filtering by second ambiguous binding must still report the Session');
+  assert.equal(ambiguousEntry.status, 'unavailable');
+  assert.match(ambiguousEntry.diagnostic, /ambiguous Worktree bindings/);
 });
 
 test('new tool schemas omit instructions noise on unrelated tools, validate bounds, and preserve minimal-persona loop rules', async (t) => {
@@ -949,4 +1028,172 @@ test('/cluworktree activates new tools for new Sessions and legacy tools for leg
     f.ctx.tools.schemas(legacyMain).map((tool) => tool.name).sort(),
     [...LEGACY_WORKTREE_TOOL_IDS].sort(),
   );
+});
+
+test('in-flight and completed agent/created Local probes cannot mix generations or leak Local tools into spawned children', async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), 'clutch-worktree-probe-race-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const backing = new WorktreeToolSettings(root);
+  let activeGate;
+  const settings = {
+    async read(scope) {
+      if (scope.kind === 'local' && activeGate) {
+        const gate = activeGate;
+        activeGate = undefined;
+        gate.entered.resolve();
+        await gate.release.promise;
+      }
+      return backing.read(scope);
+    },
+    subscribe: (listener) => backing.subscribe(listener),
+  };
+  const createdIds = [];
+  const pendingCwd = new Map();
+  let awaitCreatedBeforeBind = false;
+  const f = await v2Fixture(t, {
+    settings,
+    manager: {
+      // Simulate bind path without firing sessionBound (e.g. enterWorkingDirectory + bind).
+      async bindSession(input) {
+        f.calls.push(['bind', input]);
+        const targetCwd = pendingCwd.get(input.sessionId);
+        if (targetCwd) f.headers.set(input.sessionId, { sessionId: input.sessionId, workspaceId: 'ws', cwd: targetCwd });
+        if (!f.bindings.some((item) => item.sessionId === input.sessionId)) {
+          f.bindings.push({ ...input, status: 'active' });
+        }
+        return { ...input, status: 'active' };
+      },
+    },
+    sessions: {
+      async create(input) {
+        const id = `race_child_${createdIds.length + 1}`;
+        createdIds.push(id);
+        pendingCwd.set(id, input.cwd);
+        // Real DSH creates the Session at Workspace root before switching cwd and binding.
+        f.headers.set(id, { sessionId: id, workspaceId: 'ws', cwd: '/project' });
+        const agent = { id, session: { id } };
+        await f.ctx.inject(['tools'], (inner) => {
+          agent.ctx = createScope(inner, agent).ctx;
+        });
+        f.liveAgents.set(id, agent);
+        const gate = activeGate;
+        const created = f.ctx.parallel('agent/created', { agent, signal: f.signal });
+        // When testing an in-flight Local probe, wait until the Local probe is actually blocked
+        // inside settings.read({ kind: 'local' }) before returning so bind + prepare race against it.
+        if (gate) await gate.entered.promise;
+        else if (awaitCreatedBeforeBind) await created;
+        return { sessionId: id };
+      },
+    },
+  });
+
+  // Case 1: New clutch_worktree_spawn into a Worktree with auto-inject disabled, racing an in-flight Local probe.
+  const wtDisabled = await f.run('clutch_worktree_create', { name: 'feat/race-new', baseBranch: 'main' });
+  const disabledScope = { kind: 'worktree', workspaceId: 'ws', worktreeId: wtDisabled.worktreeId };
+  await backing.update(disabledScope, { enabled: false, tools: [] }, await backing.read(disabledScope));
+  const gateNew = { entered: Promise.withResolvers(), release: Promise.withResolvers() };
+  activeGate = gateNew;
+  const spawnPromise = f.run('clutch_worktree_spawn', {
+    worktreeId: wtDisabled.worktreeId,
+    prompt: 'Run isolated task.',
+  });
+  await gateNew.entered.promise;
+  // Let bindSession + prepareSpawnedChild enter and await childState.pending, then release the stale Local probe.
+  await new Promise((resolve) => globalThis.setTimeout(resolve, 20));
+  gateNew.release.resolve();
+  const spawned = await spawnPromise;
+  const childNew = f.liveAgents.get(spawned.sessionId);
+  assert.deepEqual(
+    f.ctx.tools.schemas(childNew).map((tool) => tool.name),
+    ['clutch_worktree_send'],
+    'stale in-flight Local probe must not leak Local tools into a disabled-auto Worktree child',
+  );
+
+  // Case 2: Legacy clutch_span_worktree racing an in-flight Local probe must never mix new tools with clutch_report_result.
+  f.headers.set('legacy-parent', { sessionId: 'legacy-parent', workspaceId: 'ws', cwd: '/project' });
+  const legacyParent = await f.createLiveAgent('legacy-parent', {
+    toolHistory: () => ({ tools: [{ name: 'clutch_span_worktree' }], updates: [] }),
+  });
+  const gateLegacy = { entered: Promise.withResolvers(), release: Promise.withResolvers() };
+  activeGate = gateLegacy;
+  const legacySpanPromise = f.run(
+    'clutch_span_worktree',
+    { worktreeId: wtDisabled.worktreeId, prompt: 'Legacy task.' },
+    legacyParent,
+  );
+  await gateLegacy.entered.promise;
+  await new Promise((resolve) => globalThis.setTimeout(resolve, 20));
+  gateLegacy.release.resolve();
+  const legacySpan = await legacySpanPromise;
+  const childLegacy = f.liveAgents.get(legacySpan.sessionId);
+  assert.deepEqual(
+    f.ctx.tools.schemas(childLegacy).map((tool) => tool.name),
+    ['clutch_report_result'],
+    'stale in-flight Local probe must never mix new clutch_worktree_* tools into a legacy child',
+  );
+
+  // Case 3: Provisional Local probe already completed BEFORE prepareSpawnedChild / enableChild ran.
+  awaitCreatedBeforeBind = true;
+  const spawnedAfterLocal = await f.run('clutch_worktree_spawn', {
+    worktreeId: wtDisabled.worktreeId,
+    prompt: 'After provisional Local probe.',
+  });
+  assert.deepEqual(
+    f.ctx.tools.schemas(f.liveAgents.get(spawnedAfterLocal.sessionId)).map((tool) => tool.name),
+    ['clutch_worktree_send'],
+    'provisional Local tools must be cleared before Worktree child setup',
+  );
+  const legacyAfterLocal = await f.run(
+    'clutch_span_worktree',
+    { worktreeId: wtDisabled.worktreeId, prompt: 'Legacy after provisional Local probe.' },
+    legacyParent,
+  );
+  assert.deepEqual(
+    f.ctx.tools.schemas(f.liveAgents.get(legacyAfterLocal.sessionId)).map((tool) => tool.name),
+    ['clutch_report_result'],
+    'provisional new Local tools must be cleared before legacy child setup',
+  );
+});
+
+test('clutch_worktree_create uses lightweight getWorkspaceGitState instead of listBranches on Local/Main', async (t) => {
+  let branchListCalls = 0;
+  let gitStateCalls = 0;
+  let currentBranch = 'main';
+  const f = await v2Fixture(t, {
+    manager: {
+      getWorkspaceGitState: async () => {
+        gitStateCalls++;
+        return { currentBranch };
+      },
+      listBranches: async () => {
+        branchListCalls++;
+        throw new Error('must not call full listBranches from defaultBase');
+      },
+    },
+  });
+  const attached = await f.run('clutch_worktree_create', { name: 'feat/from-attached' });
+  assert.equal(attached.baseBranch, 'main');
+  assert.equal(gitStateCalls, 1);
+  assert.equal(branchListCalls, 0);
+
+  currentBranch = null;
+  const detached = await f.run('clutch_worktree_create', { name: 'feat/from-detached' });
+  assert.equal(detached.baseBranch, undefined);
+  assert.equal(gitStateCalls, 2);
+  assert.equal(branchListCalls, 0);
+});
+
+test('new guidance omits disabled clutch_worktree_send and clutch_worktree_models instructions', async (t) => {
+  const f = await v2Fixture(t, {
+    settings: {
+      read: async () => ({ enabled: true, tools: ['clutch_worktree_spawn'] }),
+      subscribe: () => () => {},
+    },
+  });
+  const assembly = await f.ctx.systemPrompt.assemble({ agent: f.main, scope: f.main, signal: f.signal });
+  const guidance = assembly.sections.find((s) => s.name === 'clutch-worktree:delegation').text;
+  assert.match(guidance, /clutch_worktree_spawn/);
+  assert.doesNotMatch(guidance, /with clutch_worktree_send|and clutch_worktree_send|call clutch_worktree_models/);
+  assert.match(guidance, /Model discovery is not enabled/);
+  assert.match(guidance, /messaging existing Sessions is not enabled/);
 });
