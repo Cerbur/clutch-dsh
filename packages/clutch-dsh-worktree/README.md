@@ -9,7 +9,7 @@ changes without leaving DSH. Your existing Sessions and conversation history sta
 - Create or import Worktrees and open Sessions in the right directory.
 - Find running tasks, pending approvals, and unread completions across Workspaces.
 - Review commits and diffs, share task instructions, and ask an Agent to sync a branch with its baseline.
-- Optionally enable Agent tools to delegate work and receive results in the original Session.
+- Use built-in Agent tools to create Worktrees, spawn Sessions, and collaborate across turns until tasks finish.
 
 ## Installation
 
@@ -49,7 +49,7 @@ Keep the checkout and its dependencies available while linked. See the
 | **Git & Changes** | <img src="https://raw.githubusercontent.com/Cerbur/clutch-dsh/main/packages/clutch-dsh-worktree/assets/screenshots/screenshots-git-reviewer.png" width="420" alt="Commits, changed files, and diff"> | Review baseline comparisons, individual or multiple commits, and uncommitted changes. |
 | **Baseline synchronization** | <img src="https://raw.githubusercontent.com/Cerbur/clutch-dsh/main/packages/clutch-dsh-worktree/assets/screenshots/screenshots-baseline-sync.png" width="420" alt="Rebase or Merge baseline"> | Choose Rebase or Merge baseline and launch an Agent task in the Worktree. |
 | **Agent steer feedback** | <img src="https://raw.githubusercontent.com/Cerbur/clutch-dsh/main/packages/clutch-dsh-worktree/assets/screenshots/screenshots-agent-steer.jpg" width="420" alt="Agent steer receipt above the input"> | See incoming Agent steer messages and their delivery state. |
-| **Agent tools (Experimental)** | <img src="https://raw.githubusercontent.com/Cerbur/clutch-dsh/main/packages/clutch-dsh-worktree/assets/screenshots/screenshots-worktree-tool.png" width="420" alt="Agent tool settings"> | Enable delegation tools on demand or automatically for selected Worktrees. |
+| **Agent tools** | <img src="https://raw.githubusercontent.com/Cerbur/clutch-dsh/main/packages/clutch-dsh-worktree/assets/screenshots/screenshots-worktree-tool.png" width="420" alt="Agent tool settings"> | Enabled by default for new Sessions to create Worktrees, spawn Sessions, and collaborate across turns; customizable per scope. |
 
 ## Usage
 
@@ -147,25 +147,26 @@ Edit the Dashboard's instructions card to give future model requests shared guid
 Worktree or Local/Main. Clearing the card removes the guidance from future requests. Instructions
 are stored by the plugin and do not create or edit an `AGENTS.md` in your project.
 
-Agent tools are experimental and off by default. Enable **Settings → Worktree → General →
-Worktree tools**, choose capabilities, then run `/cluworktree` in a Session. To enable them
-automatically, configure **Automatically inject Worktree tools** in that Local/Main or
-Worktree's **Dashboard → Settings**. These selections are independent.
+Agent tools are enabled by default for new Sessions. You can customize or turn them off in
+**Settings → Worktree → General → Worktree tools** (for `/cluworktree`) or in a Local/Main or
+Worktree's **Dashboard → Settings** under **Automatically inject Worktree tools**. These
+selections are independent.
 
-Available capabilities create and list Worktrees, start task Sessions, discover models,
-find Sessions, and send follow-up messages. For example:
+Available capabilities create and list Worktrees, spawn Sessions, discover models,
+find Sessions, and send messages between Sessions in the same Workspace. For example:
 
-> Create a Worktree for the login fix, delegate the implementation and tests to its own Session,
-> and report the result here.
+> Create a Worktree for the login fix, spawn a Session to implement and test it, review its
+> results, and keep iterating until everything passes.
 
-Delegated tasks inherit the current Session's model and reasoning effort. You can also ask
+Spawned tasks inherit the current Session's model and reasoning effort. You can also ask
 for a different available model. If the selection is unavailable, no task Session is created.
 
-Delegated Sessions receive result reporting by default. Other tools need explicit activation.
-Reports return to the delegating Session. A stopped or interrupted Agent may not report, and
-an idle Session does not mean success. The **Agent steer** strip above the recipient's input
-shows delivery status, not task completion. Preferences affect future activation; tools already
-enabled remain available until that Agent ends.
+Newly spawned Worktree Sessions receive the selected tools by default and can message back and
+forth with the calling Session across multiple turns until the work is done. Older Sessions
+that used previous Worktree tools remain compatible. A stopped or interrupted Agent may not
+reply, and an idle Session does not mean success. The **Agent steer** strip above the
+recipient's input shows delivery status, not task completion. Preferences affect future
+activation; tools already enabled remain available until that Agent ends.
 
 ### Archive, clean up, or stop managing
 

@@ -13,11 +13,12 @@ const listModelsArgs = z
   })
   .strict();
 
+/** @deprecated Retained for existing Sessions; use `clutch_worktree_models` in new Sessions. */
 export function registerListModels(context: ToolContext): void {
   const { add, agent, options, check, scope } = context;
   add(
     'clutch_list_models',
-    'Discover models for explicit requirements or task-based selection, not to confirm inheritance. Returns provider groups, reasoning efforts and failures, plus current/default models separately. Read-only; changes no model or defaults.',
+    'Deprecated: use clutch_worktree_models in new Sessions. Discover models for explicit requirements or task-based selection, not to confirm inheritance. Returns provider groups, reasoning efforts and failures, plus current/default models separately. Read-only; changes no model or defaults.',
     listModelsArgs,
     output.object(
       {

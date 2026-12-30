@@ -9,7 +9,7 @@
 - 创建或导入 Worktree，在对应目录中打开会话。
 - 集中查找运行中、等待审批和完成后未读的任务。
 - 查看提交与差异、共享任务指引，让 Agent 将分支同步到基线。
-- 按需启用 Agent 工具，委派任务并在原会话中接收结果。
+- 默认启用 Agent 工具，支持创建 Worktree、派发会话并持续多轮协作直到任务完成。
 
 ## 安装
 
@@ -49,7 +49,7 @@ dsh plugin --profile web add /absolute/path/to/clutch-dsh/packages/clutch-dsh-wo
 | **Git 与变更** | <img src="https://raw.githubusercontent.com/Cerbur/clutch-dsh/main/packages/clutch-dsh-worktree/assets/screenshots/screenshots-git-reviewer.png" width="420" alt="提交、变更文件与差异"> | 查看基线对比、单个或多个提交，以及未提交的改动。 |
 | **同步基线** | <img src="https://raw.githubusercontent.com/Cerbur/clutch-dsh/main/packages/clutch-dsh-worktree/assets/screenshots/screenshots-baseline-sync.png" width="420" alt="Rebase 或 Merge baseline"> | 选择 Rebase 或 Merge baseline，在 Worktree 中启动 Agent 任务。 |
 | **Agent steer 提示** | <img src="https://raw.githubusercontent.com/Cerbur/clutch-dsh/main/packages/clutch-dsh-worktree/assets/screenshots/screenshots-agent-steer.jpg" width="420" alt="输入框上方的 Agent steer 接收记录"> | 查看传入的 Agent steer 消息及其投递状态。 |
-| **Agent 工具（实验性）** | <img src="https://raw.githubusercontent.com/Cerbur/clutch-dsh/main/packages/clutch-dsh-worktree/assets/screenshots/screenshots-worktree-tool.png" width="420" alt="Agent 工具设置"> | 按需启用委派工具，或为选定 Worktree 配置自动启用。 |
+| **Agent 工具** | <img src="https://raw.githubusercontent.com/Cerbur/clutch-dsh/main/packages/clutch-dsh-worktree/assets/screenshots/screenshots-worktree-tool.png" width="420" alt="Agent 工具设置"> | 新建会话默认启用，支持创建 Worktree、派发会话与持续多轮协作，可按作用域自定义或关闭。 |
 
 ## 使用
 
@@ -130,20 +130,22 @@ DSH 会询问是否为当前 profile 启用；这也会启用 Forge 的原生 Wo
 编辑 Dashboard 的指令卡片，为该 Worktree 或 Local/Main 后续的模型请求提供共享指引。
 清空后，后续请求不再附加这些指引。指令由插件保存，不会在项目中创建或修改 `AGENTS.md`。
 
-Agent 工具为实验性功能，默认关闭。在**设置 → Worktree → 通用 → Worktree 工具**中启用并
-选择能力，然后在会话中运行 `/cluworktree`。如需自动启用，在 Local/Main 或对应 Worktree 的
-**Dashboard → 设置**中配置**自动注入 Worktree 工具**。两处选择相互独立。
+Agent 工具对新建会话默认启用。你可以在**设置 → Worktree → 通用 → Worktree 工具**（控制
+`/cluworktree`）或 Local/Main 及对应 Worktree 的 **Dashboard → 设置 → 自动注入 Worktree 工具**
+中按需裁剪或关闭。两处选择相互独立。
 
-可选能力包括创建与列出 Worktree、启动任务会话、发现模型、查找会话和发送后续消息。例如：
+可选能力包括创建与列出 Worktree、派发任务会话、发现模型、查找会话，以及在同 Workspace
+会话间双向发送消息。例如：
 
-> 为登录问题创建一个 Worktree，把实现和测试委派给它自己的会话，完成后在这里回报结果。
+> 为登录问题创建一个 Worktree，派发会话去实现并跑完测试，检查结果后持续迭代直到全部通过。
 
-委派任务默认继承当前会话的模型和推理强度，也可以指定其他可用模型。
+派发任务默认继承当前会话的模型和推理强度，也可以指定其他可用模型。
 所选模型或推理强度不可用时，不会创建任务会话。
 
-委派创建的会话默认获得结果回报能力，其他工具需明确启用。结果返回委派方会话。
-Agent 被停止或中断时可能无法回报，空闲状态不代表成功。接收方输入框上方的 **Agent steer**
-显示消息投递状态，不代表任务完成。偏好更改影响后续启用，已启用的工具持续到该 Agent 结束。
+新派发的 Worktree 会话默认同样获得所选工具，可与主会话多轮往返沟通直到任务完成；
+此前已使用旧版工具的历史会话仍保持兼容。Agent 被停止或中断时可能无法回复，空闲状态不代表成功。
+接收方输入框上方的 **Agent steer** 显示消息投递状态，不代表任务完成。偏好更改影响后续启用，
+已启用的工具持续到该 Agent 结束。
 
 ### 归档、清理或停止管理
 

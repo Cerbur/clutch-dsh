@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
 export const optionalInputGuidance =
-  'Omit optional fields for defaults. At execution, JSON null also means omission; empty strings and the string "null" do not. Empty instructions are allowed.';
+  'Omit optional fields for defaults. At execution, JSON null also means omission; empty strings and the string "null" do not.';
+export const emptyInstructionsGuidance = 'Empty instructions are allowed.';
 
 const supported = new Set([
   'type',
@@ -128,6 +129,17 @@ export function normalizeOptionalNulls(
  */
 export function toolParameters(schema: z.ZodType): Record<string, unknown> {
   const parameters = project(z.toJSONSchema(schema, { io: 'input' }));
-  parameters.description = [parameters.description, optionalInputGuidance].filter(Boolean).join(' ');
+  const hasInstructions =
+    parameters.type === 'object' &&
+    parameters.properties !== null &&
+    typeof parameters.properties === 'object' &&
+    Object.hasOwn(parameters.properties, 'instructions');
+  parameters.description = [
+    parameters.description,
+    optionalInputGuidance,
+    hasInstructions ? emptyInstructionsGuidance : undefined,
+  ]
+    .filter(Boolean)
+    .join(' ');
   return parameters;
 }

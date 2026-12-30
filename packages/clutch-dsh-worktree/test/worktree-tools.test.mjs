@@ -28,7 +28,7 @@ import { samePhysicalPath } from '../lib/provider/path-identity.js';
 import { WorkspaceShardedSidecarRepository } from '../lib/provider/sidecar/repository.js';
 import { readToolSession } from '../lib/tool/index.js';
 import { WorktreeToolSettings } from '../lib/host/tool-settings.js';
-import { WORKTREE_TOOL_IDS } from '../lib/contract/tool-settings.js';
+import { LEGACY_WORKTREE_TOOL_IDS, WORKTREE_TOOL_IDS } from '../lib/contract/tool-settings.js';
 import { providerError } from '../lib/provider/types.js';
 import { agentRelayMessage, relayMessageId } from '../lib/tool/agent-relay.js';
 import { assertPortableTool, discoverToolDeclarations } from './helpers/tool-contract.mjs';
@@ -167,7 +167,7 @@ test('first report with invented retry id explains omission and preserves its re
   await assert.rejects(f.reportTool.execute(args, { agent: f.child, signal: f.signal }), /REPORT_TASK_CLOSED/);
 });
 
-test('native PTC SDK exposes concrete arguments for all seven Worktree tools', async (t) => {
+test('native PTC SDK exposes concrete arguments for all thirteen Worktree tools', async (t) => {
   const f = await fixture(t);
   await f.enable();
   const created = await f.run('clutch_new_worktree', { name: 'feature/sdk' });
@@ -178,12 +178,19 @@ test('native PTC SDK exposes concrete arguments for all seven Worktree tools', a
   const child = f.childAgents.get(dispatched.sessionId);
   assert.deepEqual(f.ctx.tools.schemas(child).map((tool) => tool.name), ['clutch_report_result']);
   await f.enable('', child);
-  const schemas = f.ctx.tools.schemas(child).map((schema) => ({
+  const legacySchemas = f.ctx.tools.schemas(child).map((schema) => ({
     ...schema,
     output: f.ctx.tools.get(schema.name, child).output.schema,
   }));
+  const fresh = await fixture(t, { legacy: false });
+  await fresh.enable();
+  const newSchemas = fresh.ctx.tools.schemas(fresh.agent).map((schema) => ({
+    ...schema,
+    output: fresh.ctx.tools.get(schema.name, fresh.agent).output.schema,
+  }));
+  const schemas = [...newSchemas, ...legacySchemas];
   const declarations = await discoverToolDeclarations();
-  assert.deepEqual(schemas.map((tool) => tool.name).sort(), declarations.map((tool) => tool.name).sort(), 'every discovered tool, including conditional reporting, must be registered and checked');
+  assert.deepEqual(schemas.map((tool) => tool.name).sort(), declarations.map((tool) => tool.name).sort(), 'every discovered tool, including new tools and conditional reporting, must be registered and checked');
   for (const schema of schemas) {
     assertPortableTool(schema);
     assert.deepEqual(schema.parameters, declarations.find((tool) => tool.name === schema.name).parameters);
@@ -193,6 +200,18 @@ test('native PTC SDK exposes concrete arguments for all seven Worktree tools', a
   }
   const sdk = renderToolsSdk(schemas);
   assert.doesNotMatch(sdk, /clutch_\w+: unknown;/);
+  const newSpawn = jsonSchemaToTs(
+    schemas.find((schema) => schema.name === 'clutch_worktree_spawn').parameters,
+  );
+  assert.match(newSpawn, /worktreeId: string;/);
+  assert.match(newSpawn, /prompt: string;/);
+  assert.match(newSpawn, /model\?: \{/);
+  const newSend = jsonSchemaToTs(
+    schemas.find((schema) => schema.name === 'clutch_worktree_send').parameters,
+  );
+  assert.match(newSend, /sessionId: string;/);
+  assert.match(newSend, /prompt: string;/);
+  assert.match(newSend, /mode\?: "queue" \| "steer";/);
   const report = schemas.find((schema) => schema.name === 'clutch_report_result');
   const args = jsonSchemaToTs(report.parameters);
   assert.match(args, /status: "completed" \| "blocked" \| "failed";/);
@@ -245,7 +264,15 @@ test('dispatch, continuation and reports derive relay sender from the actual cal
 test('all registered validators reject unknown, mistyped and missing required inputs without effects', async (t) => {
   const f = await delegatedFixture(t);
   await f.enable('', f.child);
+  const fresh = await fixture(t, { legacy: false });
+  await fresh.enable();
   const examples = {
+    clutch_worktree_create: { name: 'feature/valid' },
+    clutch_worktree_list: {},
+    clutch_worktree_spawn: { worktreeId: 'wt', prompt: 'Task' },
+    clutch_worktree_models: {},
+    clutch_worktree_sessions: {},
+    clutch_worktree_send: { sessionId: 'other', prompt: 'Follow-up' },
     clutch_new_worktree: { name: 'feature/valid' },
     clutch_list_worktrees: {},
     clutch_span_worktree: { worktreeId: 'wt', prompt: 'Task' },
@@ -254,28 +281,36 @@ test('all registered validators reject unknown, mistyped and missing required in
     clutch_send_message: { sessionId: 'caller', prompt: 'Follow-up' },
     clutch_report_result: { status: 'completed', summary: 'Verified outcome' },
   };
-  for (const schema of f.ctx.tools.schemas(f.child)) {
-    assert.ok(Object.hasOwn(examples, schema.name), schema.name + ': add validator examples for a new tool');
-    const definition = f.ctx.tools.get(schema.name, f.child);
-    const valid = examples[schema.name];
-    const invalid = [null, [], { ...valid, unknownField: null }, { ...valid, ...JSON.parse('{"__proto__":null}') }];
-    for (const key of schema.parameters.required ?? []) {
-      const missing = { ...valid };
-      delete missing[key];
-      invalid.push(missing, { ...valid, [key]: null });
-    }
-    for (const [key, field] of Object.entries(schema.parameters.properties))
-      invalid.push({ ...valid, [key]: field.type === 'array' ? {} : [] });
-    for (const args of invalid) {
-      const before = f.calls.length;
-      await assert.rejects(definition.execute(args, { agent: f.child, signal: f.signal }), /INVALID_ARGUMENTS/, schema.name + ': ' + JSON.stringify(args));
-      assert.equal(f.calls.length, before, schema.name + ': invalid input must not have effects');
+  for (const [host, owner] of [[fresh, fresh.agent], [f, f.child]]) {
+    for (const schema of host.ctx.tools.schemas(owner)) {
+      assert.ok(Object.hasOwn(examples, schema.name), schema.name + ': add validator examples for a new tool');
+      const definition = host.ctx.tools.get(schema.name, owner);
+      const valid = examples[schema.name];
+      const invalid = [null, [], { ...valid, unknownField: null }, { ...valid, ...JSON.parse('{"__proto__":null}') }];
+      for (const key of schema.parameters.required ?? []) {
+        const missing = { ...valid };
+        delete missing[key];
+        invalid.push(missing, { ...valid, [key]: null });
+      }
+      for (const [key, field] of Object.entries(schema.parameters.properties))
+        invalid.push({ ...valid, [key]: field.type === 'array' ? {} : [] });
+      for (const args of invalid) {
+        const before = host.calls.length;
+        await assert.rejects(definition.execute(args, { agent: owner, signal: host.signal }), /INVALID_ARGUMENTS/, schema.name + ': ' + JSON.stringify(args));
+        assert.equal(host.calls.length, before, schema.name + ': invalid input must not have effects');
+      }
     }
   }
 });
 
 test('every discovered tool accepts a valid call with omitted and null optional fields', async (t) => {
   const examples = {
+    clutch_worktree_create: { name: 'feature/positive' },
+    clutch_worktree_list: {},
+    clutch_worktree_spawn: { worktreeId: 'wt', prompt: 'Task' },
+    clutch_worktree_models: {},
+    clutch_worktree_sessions: {},
+    clutch_worktree_send: { sessionId: 'child', prompt: 'Next task' },
     clutch_new_worktree: { name: 'feature/positive' },
     clutch_list_worktrees: {},
     clutch_span_worktree: { worktreeId: 'wt', prompt: 'Task' },
@@ -286,14 +321,25 @@ test('every discovered tool accepts a valid call with omitted and null optional 
   };
   for (const declared of await discoverToolDeclarations()) {
     assert.ok(Object.hasOwn(examples, declared.name), declared.name + ': add positive cases');
+    const isNew = WORKTREE_TOOL_IDS.includes(declared.name);
     for (const nulls of [false, true]) {
-      const f = await delegatedFixture(t);
-      const owner = declared.name === 'clutch_report_result' ? f.child : f.agent;
+      let host;
+      let owner;
+      if (isNew) {
+        host = await fixture(t, { legacy: false });
+        await host.enable();
+        await host.run('clutch_worktree_create', { name: 'feature/base' });
+        await host.run('clutch_worktree_spawn', { worktreeId: 'wt', prompt: 'Start' });
+        owner = host.agent;
+      } else {
+        host = await delegatedFixture(t);
+        owner = declared.name === 'clutch_report_result' ? host.child : host.agent;
+      }
       const args = { ...examples[declared.name] };
       if (nulls) for (const key of Object.keys(declared.parameters.properties)) {
         if (!Object.hasOwn(args, key) && !(declared.parameters.required ?? []).includes(key)) args[key] = null;
       }
-      await f.run(declared.name, args, owner);
+      await host.run(declared.name, args, owner);
     }
   }
 });
@@ -349,7 +395,9 @@ test('actual DSH pi-ai strict adaptation preserves every registered tool and exe
   const { convertResponsesTools } = await import(pathToFileURL(path.join(api, 'openai-responses-shared.js')).href);
   const f = await delegatedFixture(t);
   await f.enable('', f.child);
-  const schemas = f.ctx.tools.schemas(f.child);
+  const fresh = await fixture(t, { legacy: false });
+  await fresh.enable();
+  const schemas = [...fresh.ctx.tools.schemas(fresh.agent), ...f.ctx.tools.schemas(f.child)];
   const original = globalThis.structuredClone(schemas);
   const wire = convertResponsesTools(schemas, { strict: true, supportsStrictMode: true });
   assert.equal(wire.length, schemas.length);
@@ -630,8 +678,11 @@ async function fixture(t, overrides = {}) {
       settings: overrides.settings,
     });
   });
-  const agent = { id: 'caller', session: { id: 'caller' } };
-  const other = { id: 'other', session: { id: 'other' } };
+  const legacyHistory = overrides.legacy !== false
+    ? { toolHistory: () => ({ tools: [{ name: 'clutch_new_worktree' }], updates: [] }) }
+    : {};
+  const agent = { id: 'caller', session: { id: 'caller', ...legacyHistory } };
+  const other = { id: 'other', session: { id: 'other', ...legacyHistory } };
   await ctx.inject(['tools'], (inner) => {
     agent.ctx = createScope(inner, agent).ctx;
     other.ctx = createScope(inner, other).ctx;
@@ -698,13 +749,13 @@ async function fixture(t, overrides = {}) {
 test('automatic tools and delegation guidance are present in the first native prompt assembly', async (t) => {
   const f = await fixture(t, {
     settings: {
-      read: async (scope) => ({ enabled: scope.kind === 'local', tools: WORKTREE_TOOL_IDS }),
+      read: async (scope) => ({ enabled: scope.kind === 'local', tools: LEGACY_WORKTREE_TOOL_IDS }),
       subscribe: () => () => {},
     },
   });
   // The native loop assembles before agent/pre-step; f.step() cannot establish the first request.
   const first = await f.ctx.systemPrompt.assemble({ agent: f.agent, scope: f.agent, signal: f.signal });
-  assert.deepEqual(first.tools.map((tool) => tool.name).sort(), [...WORKTREE_TOOL_IDS].sort());
+  assert.deepEqual(first.tools.map((tool) => tool.name).sort(), [...LEGACY_WORKTREE_TOOL_IDS].sort());
   assert.ok(first.sections.some((section) => section.name === 'clutch-worktree:delegation'));
   await f.step();
   const second = await f.ctx.systemPrompt.assemble({ agent: f.agent, scope: f.agent, signal: f.signal });
@@ -715,7 +766,7 @@ test('automatic tools and delegation guidance are present in the first native pr
 test('simultaneous initial assemblies refresh the same catalog once per request without a late edit', async (t) => {
   const f = await fixture(t, {
     settings: {
-      read: async (scope) => ({ enabled: scope.kind === 'local', tools: WORKTREE_TOOL_IDS }),
+      read: async (scope) => ({ enabled: scope.kind === 'local', tools: LEGACY_WORKTREE_TOOL_IDS }),
       subscribe: () => () => {},
     },
   });
@@ -723,7 +774,7 @@ test('simultaneous initial assemblies refresh the same catalog once per request 
   const [first, other] = await Promise.all([
     f.ctx.systemPrompt.assemble(context), f.ctx.systemPrompt.assemble(context),
   ]);
-  assert.deepEqual(first.tools.map((tool) => tool.name).sort(), [...WORKTREE_TOOL_IDS].sort());
+  assert.deepEqual(first.tools.map((tool) => tool.name).sort(), [...LEGACY_WORKTREE_TOOL_IDS].sort());
   assert.deepEqual(other, first);
   assert.equal(f.ctx.tools.schemas(f.agent).length, 6);
   const global = await f.ctx.systemPrompt.assemble();
@@ -736,7 +787,7 @@ test('PTC request 1 contains the enabled Worktree SDK and has no request-2 prefi
   const f = await fixture(t, {
     toolMode: 'ptc',
     settings: {
-      read: async (scope) => ({ enabled: scope.kind === 'local', tools: WORKTREE_TOOL_IDS }),
+      read: async (scope) => ({ enabled: scope.kind === 'local', tools: LEGACY_WORKTREE_TOOL_IDS }),
       subscribe: () => () => {},
     },
   });
@@ -744,7 +795,7 @@ test('PTC request 1 contains the enabled Worktree SDK and has no request-2 prefi
   const first = await f.ctx.systemPrompt.assemble(context);
   assert.deepEqual(first.tools.map((tool) => tool.name), ['run_code']);
   const sdk = first.sections.find((section) => section.name === 'tools:sdk').text;
-  for (const name of WORKTREE_TOOL_IDS) assert.ok(sdk.includes(name), name);
+  for (const name of LEGACY_WORKTREE_TOOL_IDS) assert.ok(sdk.includes(name), name);
   const guidance = first.sections.find((section) => section.name === 'clutch-worktree:delegation').text;
   assert.match(guidance, /create AND delegate/);
   await f.step();
@@ -954,6 +1005,14 @@ test('General switch controls command discovery and disabling every tool removes
   const root = await mkdtemp(path.join(tmpdir(), 'clutch-tool-general-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const settings = new WorktreeToolSettings(root);
+  await settings.update(
+    { kind: 'local', workspaceId: 'ws' },
+    { enabled: false, tools: [] },
+    await settings.read({ kind: 'local', workspaceId: 'ws' }),
+  );
+  const defaultGeneral = await settings.read({ kind: 'general' });
+  assert.equal(defaultGeneral.enabled, true);
+  await settings.update({ kind: 'general' }, { enabled: false, tools: [] }, defaultGeneral);
   const f = await fixture(t, { settings });
   assert.equal(f.ctx.commands.find(f.agent, 'worktree'), undefined);
   assert.equal(f.ctx.commands.find(f.agent, 'cluworktree'), undefined);
@@ -971,10 +1030,15 @@ test('automatic selection 2/3/4 and command selection 1/2/3 form a deduplicated 
   const root = await mkdtemp(path.join(tmpdir(), 'clutch-tool-union-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const settings = new WorktreeToolSettings(root);
-  await settings.update({ kind: 'general' }, { enabled: true, tools: WORKTREE_TOOL_IDS.slice(0, 3) },
+  await settings.update(
+    { kind: 'local', workspaceId: 'ws' },
+    { enabled: false, tools: [] },
+    await settings.read({ kind: 'local', workspaceId: 'ws' }),
+  );
+  await settings.update({ kind: 'general' }, { enabled: true, tools: LEGACY_WORKTREE_TOOL_IDS.slice(0, 3) },
     await settings.read({ kind: 'general' }));
   const scope = { kind: 'worktree', workspaceId: 'ws', worktreeId: 'wt' };
-  await settings.update(scope, { enabled: true, tools: WORKTREE_TOOL_IDS.slice(1, 4) }, await settings.read(scope));
+  await settings.update(scope, { enabled: true, tools: LEGACY_WORKTREE_TOOL_IDS.slice(1, 4) }, await settings.read(scope));
   const f = await fixture(t, { settings, deferAgents: true });
   f.records.push({ workspaceId: 'ws', worktreeId: 'wt', branch: 'feature/demo',
     status: 'active', health: 'ready', absolutePath: '/worktree' });
@@ -984,11 +1048,11 @@ test('automatic selection 2/3/4 and command selection 1/2/3 form a deduplicated 
   await f.prepare(f.other);
   await f.step();
   assert.deepEqual(f.ctx.tools.schemas(f.agent).map((tool) => tool.name).sort(),
-    [...WORKTREE_TOOL_IDS.slice(1, 4)].sort());
+    [...LEGACY_WORKTREE_TOOL_IDS.slice(1, 4)].sort());
   assert.match((await f.enable()).text, /1 added, 4 available/);
   await Promise.all([f.enable(), f.enable(), f.step()]);
   assert.deepEqual(f.ctx.tools.schemas(f.agent).map((tool) => tool.name).sort(),
-    [...WORKTREE_TOOL_IDS.slice(0, 4)].sort());
+    [...LEGACY_WORKTREE_TOOL_IDS.slice(0, 4)].sort());
   assert.deepEqual(f.ctx.tools.schemas(f.other), []);
   await f.step(f.other, { kind: 'reject' });
   assert.deepEqual(f.ctx.tools.schemas(f.other), []);
@@ -1017,9 +1081,9 @@ test('Local injection follows native Workspace membership and remains isolated f
   const worktree = { kind: 'worktree', workspaceId: 'ws', worktreeId: 'wt' };
   const general = { kind: 'general' };
   for (const [scope, tools] of [
-    [local, WORKTREE_TOOL_IDS.slice(1, 4)],
-    [worktree, [WORKTREE_TOOL_IDS[5]]],
-    [general, WORKTREE_TOOL_IDS.slice(0, 3)],
+    [local, LEGACY_WORKTREE_TOOL_IDS.slice(1, 4)],
+    [worktree, [LEGACY_WORKTREE_TOOL_IDS[5]]],
+    [general, LEGACY_WORKTREE_TOOL_IDS.slice(0, 3)],
   ]) await settings.update(scope, { enabled: true, tools }, await settings.read(scope));
   const f = await fixture(t, { settings: new WorktreeToolSettings(root), deferAgents: true });
   f.records.push({ workspaceId: 'ws', worktreeId: 'wt', branch: 'feature/demo',
@@ -1031,8 +1095,8 @@ test('Local injection follows native Workspace membership and remains isolated f
   await f.step();
   await f.step(f.other);
   assert.deepEqual(f.ctx.tools.schemas(f.agent).map((tool) => tool.name).sort(),
-    [...WORKTREE_TOOL_IDS.slice(1, 4)].sort());
-  assert.deepEqual(f.ctx.tools.schemas(f.other).map((tool) => tool.name), [WORKTREE_TOOL_IDS[5]]);
+    [...LEGACY_WORKTREE_TOOL_IDS.slice(1, 4)].sort());
+  assert.deepEqual(f.ctx.tools.schemas(f.other).map((tool) => tool.name), [LEGACY_WORKTREE_TOOL_IDS[5]]);
   assert.match((await f.enable()).text, /1 added, 4 available/);
   await f.step();
   assert.equal(f.ctx.tools.schemas(f.agent).length, 4);
@@ -1912,9 +1976,9 @@ test('legacy Git-root Sessions assemble automatic tools after a subdirectory upg
         if (toolMode === 'ptc') {
           assert.deepEqual(first.tools.map((tool) => tool.name), ['run_code']);
           const sdk = first.sections.find((section) => section.name === 'tools:sdk').text;
-          for (const name of WORKTREE_TOOL_IDS) assert.ok(sdk.includes(name), name);
+          for (const name of LEGACY_WORKTREE_TOOL_IDS) assert.ok(sdk.includes(name), name);
         } else {
-          assert.deepEqual(first.tools.map((tool) => tool.name).sort(), [...WORKTREE_TOOL_IDS].sort());
+          assert.deepEqual(first.tools.map((tool) => tool.name).sort(), [...LEGACY_WORKTREE_TOOL_IDS].sort());
         }
         assert.deepEqual(await assemble(), first);
         assert.deepEqual(f.headers.get('caller'), f.header);

@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import {
+  ALL_WORKTREE_TOOL_IDS,
   WORKTREE_TOOL_IDS,
+  toNewWorktreeToolIds,
+  type WorktreeToolId,
   type WorktreeToolSelection,
   type WorktreeToolSettingsScope,
 } from '../contract/tool-settings.js';
@@ -46,7 +49,7 @@ export class WorktreeToolSettings {
       return normalizeToolSelection(data.selection);
     } catch (error) {
       if ((error as { code?: string }).code !== 'ENOENT') throw error;
-      return { enabled: false, tools: [...WORKTREE_TOOL_IDS] };
+      return { enabled: true, tools: [...WORKTREE_TOOL_IDS] };
     }
   }
 
@@ -101,9 +104,9 @@ export function normalizeToolSelection(value: unknown): WorktreeToolSelection {
     !selection ||
     typeof selection.enabled !== 'boolean' ||
     !Array.isArray(selection.tools) ||
-    selection.tools.some((tool) => !WORKTREE_TOOL_IDS.includes(tool))
+    selection.tools.some((tool) => !ALL_WORKTREE_TOOL_IDS.includes(tool as WorktreeToolId))
   )
     throw new Error('Invalid Worktree tool selection');
-  const tools = WORKTREE_TOOL_IDS.filter((tool) => selection.tools!.includes(tool));
+  const tools = toNewWorktreeToolIds(selection.tools as WorktreeToolId[]);
   return { enabled: selection.enabled && tools.length > 0, tools };
 }

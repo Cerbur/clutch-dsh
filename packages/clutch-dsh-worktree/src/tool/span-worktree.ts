@@ -31,11 +31,12 @@ const spanArgs = z
       });
   });
 
+/** @deprecated Retained for existing Sessions; use `clutch_worktree_spawn` in new Sessions. */
 export function registerSpanWorktree(context: ToolContext): void {
   const { add, agent, options, check, scope } = context;
   add(
     'clutch_span_worktree',
-    `Delegate implementation and verification to a new Session in an active healthy Worktree in this Workspace. Binds it and enables reporting, not permissions; delivers an Agent relay. Returns sessionId, requestId and admission stage, not completion. Inherits the caller’s provider, model and reasoning effort unless overridden. Honor human model requirements; discover with clutch_list_models only when enabled, otherwise ask for unknown routes. Validates models before creation. Partial failures retain the Session: repair its stage, never redispatch. For prompt-failed, retry the identical prompt via clutch_send_message with returned ids. ${toolHandoff}`,
+    `Deprecated: use clutch_worktree_spawn in new Sessions. Delegate implementation and verification to a new Session in an active healthy Worktree in this Workspace. Binds it and enables reporting, not permissions; delivers an Agent relay. Returns sessionId, requestId and admission stage, not completion. Inherits the caller’s provider, model and reasoning effort unless overridden. Honor human model requirements; discover with clutch_list_models only when enabled, otherwise ask for unknown routes. Validates models before creation. Partial failures retain the Session: repair its stage, never redispatch. For prompt-failed, retry the identical prompt via clutch_send_message with returned ids. ${toolHandoff}`,
     spanArgs,
     output.object(
       {

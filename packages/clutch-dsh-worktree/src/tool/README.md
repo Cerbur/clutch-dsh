@@ -2,39 +2,50 @@
 
 Internal Node-only module loaded by the Host; not a separate workspace package.
 
-Each tool file owns its input schema, output schema, description and handler:
+## Default tools (new Sessions)
 
-- `new-worktree.ts`
-- `list-worktrees.ts`
-- `span-worktree.ts`
-- `list-models.ts`
-- `list-sessions.ts`
-- `send-message.ts`
-- `report-result.ts` (delegated Sessions only)
+Each new tool file owns its input schema, output schema, description and handler:
 
-`index.ts` owns activation, automatic delegated-Agent setup and scoped lifetimes.
-Current DSH registers conditional capabilities at Agent creation (and for already-live
-Agents on plugin load), then resolves settings once per step before native/PTC admission.
-The legacy registry retains assembly-time injection. Current model selection uses
-`agent.model.current/select`; the request-waterfall route is only a legacy fallback.
-`delegation.ts` owns consumable in-memory tokens, bounded native input/retry provenance, report attempts
-and code-enforced callback/ancestor guards.
-`guidance.ts` supplies model-visible workflow guidance through native system prompt sections.
-`errors.ts` explains failures and recovery with correct invocation examples.
-`schema.ts` projects Zod inputs into DSH's native/PTC schema subset; the original parser
-retains strict execution validation. String limits stay visible as descriptions; registered
-tools use closed objects and validate exclusive targets at execution. Unsupported constructs fail explicitly.
-`context.ts` validates ownership; `inputs.ts` and `outputs.ts` hold reusable schema fragments.
-`native-session.ts` wraps native APIs; `history.ts` provides internal read-only status projection.
-`types.ts` reuses existing contract, Manage and Provider types.
+- `worktree-create.ts` (`clutch_worktree_create`)
+- `worktree-list.ts` (`clutch_worktree_list`)
+- `worktree-spawn.ts` (`clutch_worktree_spawn`)
+- `worktree-models.ts` (`clutch_worktree_models`)
+- `worktree-sessions.ts` (`clutch_worktree_sessions`)
+- `worktree-send.ts` (`clutch_worktree_send`)
 
-There are no model-facing history read or wait tools. Reports use bounded native queued messages
-with a runtime-only token destination, reauthorized on each send. Tokens are cleared after
-successful admission or direct human input; stable tools, SDK and guidance remain registered.
-Explicit parent dispatches can rearm authorization; reports and ordinary plugin messages cannot
-start callback dispatches. Spent tokens and report payloads are unlinked immediately; dispatch
-retry hashes have a hard capacity limit. Agent/scope disposal and plugin unload clear ownership.
-Models explicitly report results;
-turn completion does not imply task completion. Agent/plugin restart loses that destination.
+New tools are enabled by default for new Sessions (including spawned Worktree Sessions) and
+support open bidirectional multi-turn collaboration over DSH native `agent-message`/`relay`
+without one-shot report tokens, callback dispatch blocks, or ancestry-reply bans. Hard
+Workspace isolation, physical cwd/binding authorization, self-send rejection, model
+validation and partial-failure preservation remain enforced.
+
+## Deprecated legacy tools (existing Sessions)
+
+Retained and marked `@deprecated` so resumed Sessions that already used them continue working:
+
+- `new-worktree.ts` (`clutch_new_worktree`)
+- `list-worktrees.ts` (`clutch_list_worktrees`)
+- `span-worktree.ts` (`clutch_span_worktree`)
+- `list-models.ts` (`clutch_list_models`)
+- `list-sessions.ts` (`clutch_list_sessions`)
+- `send-message.ts` (`clutch_send_message`)
+- `report-result.ts` (`clutch_report_result`, legacy delegated Sessions only)
+
+## Shared infrastructure
+
+- `index.ts` owns activation, automatic setup, new-vs-legacy routing and scoped lifetimes.
+- `session-mode.ts` inspects native Session tool history, assistant tool-calls and system
+  SDK/guidance (never user messages) to route older Sessions to legacy tools and fresh
+  Sessions to the new tools.
+- `delegation.ts` owns the legacy in-memory report token, retry provenance and callback
+  guards used solely by deprecated legacy tools.
+- `guidance.ts` supplies model-visible workflow guidance through native system prompt sections.
+- `errors.ts` explains failures and recovery with correct invocation examples.
+- `schema.ts` projects Zod inputs into DSH's native/PTC schema subset; the original parser
+  retains strict execution validation.
+- `context.ts`, `inputs.ts`, `outputs.ts`, `agent-relay.ts`, `native-session.ts`, `history.ts`,
+  `wire-schema.ts` and `types.ts` provide shared ownership validation, native relay delivery,
+  read-only status projection and schema fragments.
+
 The Host supplies physical path identity checks and native ports. Tool execution never modifies
 DSH data directly, and Provider code never imports this module.
